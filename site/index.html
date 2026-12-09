@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTA IV on the Web — one download, then play</title>
+<meta name="description" content="Grand Theft Auto IV, recompiled from the Xbox 360 to run in Chrome or Edge. One download, one double-click, then you play in Liberty City.">
+<meta name="theme-color" content="#f1efea">
+<link rel="preload" href="fonts/texgyreheroscn-bold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="narrow" hidden>
+  <strong>This one needs a computer.</strong>
+  GTA IV on the Web runs in desktop Chrome or Edge with at least 8&nbsp;GB of RAM — not on a phone or tablet.
+  The download link below still works if you come back on a PC.
+</div>
+
+<div id="browser" hidden>
+  <strong>Open this page in Chrome or Edge.</strong>
+  The game runs in Chrome or Edge, not in Safari or Firefox.
+  <a href="https://www.google.com/chrome/">Get Chrome</a> &middot;
+  <a href="https://www.microsoft.com/edge">Get Edge</a>
+</div>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#top">
+      <span class="brand-mark">IV</span>
+      <span class="brand-text">GTA IV <em>on the web</em></span>
+    </a>
+    <nav>
+      <span class="helper-chip" data-helper hidden><i></i>Game ready</span>
+      <a href="#download">Download</a>
+      <a href="#steps">How it works</a>
+      <a href="#shots">Screenshots</a>
+      <a href="#help">Help</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- ── hero: the box art, on paper ──────────────────────── -->
+  <section class="hero">
+    <div class="hero-art" aria-hidden="true">
+      <img src="images/hero-niko.jpg" width="2576" height="1449" alt="">
+    </div>
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <img class="hero-logo" src="images/logo-iv.png" width="1400" height="1077"
+             alt="Grand Theft Auto IV">
+        <p class="hero-tag">Liberty City, in a browser tab.</p>
+        <p class="lede">
+          The real game — the 2008 Xbox&nbsp;360 version — rebuilt to run in Chrome or Edge.
+          <strong>One download. One double-click.</strong> Then you play.
+        </p>
+
+        <div class="cta">
+          <a class="button xl" href="/start" data-cta>
+            Download &amp; play
+          </a>
+        </div>
+        <p class="cta-note" data-cta-note>
+          One file that installs itself &middot; free &middot; open source &middot; Windows &amp; macOS
+        </p>
+        <p class="cta-version">
+          Newest build: <strong data-latest>v0.1.9 &middot; 35&nbsp;MB</strong>
+        </p>
+      </div>
+    </div>
+
+    <div class="hero-strip wrap">
+      <figure><img src="images/shot-rooftop.jpg" width="1280" height="720" alt="Niko on a rooftop above Liberty City"><figcaption>Broker, 2008</figcaption></figure>
+      <figure><img src="images/shot-street.jpg" width="1920" height="1080" alt="A car on a wet Liberty City street in the fog"><figcaption>Rain in Bohan</figcaption></figure>
+      <figure><img src="images/shot-roman.jpg" width="1280" height="720" alt="Niko and Roman in the opening scene"><figcaption>Niko and Roman</figcaption></figure>
+      <figure><img src="images/shot-title.jpg" width="1280" height="720" alt="The GTA IV title screen over a night skyline"><figcaption>Title screen</figcaption></figure>
+    </div>
+    <p class="strip-note wrap">Real screenshots from the game, running in a browser. Not renders.</p>
+  </section>
+
+  <span id="play" class="play-anchor" aria-hidden="true"></span>
+  <!-- ── download: one button, over the cover art ─────────── -->
+  <section class="download-band" id="download">
+    <div class="collage" aria-hidden="true">
+      <div class="collage-tile"><img src="images/cover-art.jpg" width="2240" height="1400" alt=""></div>
+      <div class="collage-tile"><img src="images/hero-niko.jpg" width="2576" height="1449" alt=""></div>
+      <div class="collage-tile"><img src="images/art-tlad.jpg" width="2240" height="1400" alt=""></div>
+      <div class="collage-tile"><img src="images/art-tbogt.jpg" width="2240" height="1400" alt=""></div>
+    </div>
+
+    <div class="wrap dl-inner">
+      <img class="dl-logo" src="images/logo-iv.png" width="1400" height="1077"
+           alt="Grand Theft Auto IV">
+      <p class="dl-eyebrow">One file &middot; one click &middot; free</p>
+      <h2 class="dl-hero">Download GTA IV<br>on the Web</h2>
+      <a class="button mega" href="/start" data-cta>Download &amp; play</a>
+      <p class="play-status" data-play-status hidden role="status"></p>
+      <p class="play-status" data-start-anyway hidden>
+        Already installed? <a href="http://127.0.0.1:8766/play">Start GTA IV</a>.
+      </p>
+      <p class="dl-meta">
+        Newest build <strong data-latest>v0.1.9 &middot; 35&nbsp;MB</strong>
+        &middot; Windows &amp; macOS &middot; Chrome or Edge
+      </p>
+      <p class="dl-fine" data-cta-note>
+        Open the file and it does the rest: it downloads the game, puts it on your Desktop,
+        finds your own game files, then turns this button into Play. No unzip, no folders.
+        No game files are inside the download.
+      </p>
+    </div>
+  </section>
+
+  <!-- ── official art ─────────────────────────────────────── -->
+  <section class="wrap block" id="art">
+    <div class="block-head">
+      <h2><span class="sec-num">01</span> The art</h2>
+      <p class="block-sub">Rockstar's own artwork, straight from the game's files. No imitations.</p>
+    </div>
+
+    <div class="art-grid">
+      <figure class="art-wide">
+        <img src="images/hero-niko.jpg" width="2576" height="1449"
+             alt="Niko Bellic in front of the Liberty City skyline and the Statue of Happiness">
+        <figcaption><span>GTA IV</span>Niko Bellic, Liberty City</figcaption>
+      </figure>
+      <figure>
+        <img src="images/art-tlad.jpg" width="2240" height="1400"
+             alt="Johnny Klebitz on a motorcycle with a sawn-off shotgun over his shoulder">
+        <figcaption><span>The Lost and Damned</span>Johnny Klebitz</figcaption>
+      </figure>
+      <figure>
+        <img src="images/art-tbogt.jpg" width="2240" height="1400"
+             alt="Luis Lopez in a blazer with a bottle of champagne and a glass">
+        <figcaption><span>The Ballad of Gay Tony</span>Luis Lopez</figcaption>
+      </figure>
+    </div>
+    <p class="footnote">
+      This build plays <strong>GTA&nbsp;IV</strong>. The two episode stories are here for the art —
+      they are not part of the download yet.
+    </p>
+  </section>
+
+  <!-- ── how it works ─────────────────────────────────────── -->
+  <section class="wrap block" id="steps">
+    <div class="block-head">
+      <h2><span class="sec-num">02</span> Three steps</h2>
+      <p class="block-sub">One download, then one Play button. No unzip, no folders.</p>
+    </div>
+
+    <ol class="steps">
+      <li>
+        <span class="step-num">1</span>
+        <h3>Press Download</h3>
+        <p>
+          One small file. Your browser may ask you to keep it — choose <em>Keep</em>. On a
+          Mac, right-click it and choose <em>Open</em> the first time only.
+        </p>
+      </li>
+      <li>
+        <span class="step-num">2</span>
+        <h3>Open that file</h3>
+        <p>
+          It downloads the game, unpacks it to your Desktop and sets up the Play button. Nothing
+          to type, nothing to unzip. Windows asks once: click <em>More info</em>, then
+          <em>Run anyway</em>.
+        </p>
+      </li>
+      <li>
+        <span class="step-num">3</span>
+        <h3>Press Play</h3>
+        <p>
+          The download sets up a small helper on your computer and opens this page. The game
+          starts by itself. Next time, press <strong>Play GTA IV</strong> here.
+        </p>
+      </li>
+    </ol>
+
+    <div class="controls">
+      <div><strong>WASD</strong><span>move</span></div>
+      <div><strong>Mouse</strong><span>look</span></div>
+      <div><strong>Enter / Esc</strong><span>menus</span></div>
+      <div><strong>F8</strong><span>frame rate</span></div>
+      <div><strong>Controller</strong><span>plug and play</span></div>
+    </div>
+
+    <p class="footnote">
+      Saves live in your browser. Back them up from the hub's <em>Saves</em> page.
+      Want it on your TV? Start the launcher with <code>GTA4_WEB_LAN=1</code> and open the
+      address it prints, on the same Wi-Fi.
+    </p>
+  </section>
+
+  <!-- ── screenshots ──────────────────────────────────────── -->
+  <section class="shots-band" id="shots">
+    <div class="wrap">
+      <div class="block-head light">
+        <h2><span class="sec-num">03</span> In the game</h2>
+        <p class="block-sub">Captured from the web build in Chrome. No console, no emulator.</p>
+      </div>
+
+      <div class="shots">
+        <figure class="tall">
+          <img src="images/shot-rooftop.jpg" width="1280" height="720" alt="Niko on a rooftop looking over the city at dusk">
+          <figcaption><span>Broker</span>The rooftop in the opening</figcaption>
+        </figure>
+        <figure>
+          <img src="images/shot-street.jpg" width="1920" height="1080" alt="A silver car parked on a foggy street outside a Lombank branch">
+          <figcaption><span>Bohan</span>A wet street, a stolen car</figcaption>
+        </figure>
+        <figure>
+          <img src="images/shot-roman.jpg" width="1280" height="720" alt="Niko and Roman talking in a small apartment">
+          <figcaption><span>Hove Beach</span>Niko and Roman</figcaption>
+        </figure>
+        <figure>
+          <img src="images/shot-hallway.jpg" width="1280" height="720" alt="Niko in a dim hallway with a gun ready">
+          <figcaption><span>Mission</span>Hallway, pistol drawn</figcaption>
+        </figure>
+        <figure>
+          <img src="images/shot-hub.jpg" width="1280" height="720" alt="The game hub with Home, Display, Game, Episodes, Saves, Achievements and About">
+          <figcaption><span>Hub</span>Saves, display, episodes</figcaption>
+        </figure>
+        <figure>
+          <img src="images/shot-display.jpg" width="1280" height="720" alt="The Display settings page with draw distance and shadow quality">
+          <figcaption><span>Display</span>Settings made for the browser</figcaption>
+        </figure>
+        <figure class="wide">
+          <img src="images/shot-controls.jpg" width="2240" height="400" alt="The Controls page showing keyboard and controller bindings">
+          <figcaption><span>Controls</span>Prompts redrawn for every pad</figcaption>
+        </figure>
+        <figure>
+          <img src="images/shot-title.jpg" width="1280" height="720" alt="The GTA IV title screen with the skyline at night">
+          <figcaption><span>Start</span>The title screen</figcaption>
+        </figure>
+      </div>
+
+      <p class="footnote light">
+        The game runs on your machine. Nothing is streamed, and nothing about your play is sent anywhere.
+      </p>
+    </div>
+  </section>
+
+  <!-- ── needs ────────────────────────────────────────────── -->
+  <section class="wrap block" id="needs">
+    <div class="block-head">
+      <h2><span class="sec-num">04</span> Before you start</h2>
+      <p class="block-sub">Five things. Check them now, not after the download.</p>
+    </div>
+
+    <ul class="need-list">
+      <li>
+        <span class="need-num">1</span>
+        <div><h3>A computer</h3><p>Windows 10/11 or macOS, with <strong>Chrome or Edge</strong>. Safari and Firefox cannot run it yet.</p></div>
+      </li>
+      <li>
+        <span class="need-num">2</span>
+        <div><h3>8&nbsp;GB of RAM</h3><p>16&nbsp;GB is comfortable. A dedicated graphics card is not required.</p></div>
+      </li>
+      <li>
+        <span class="need-num">3</span>
+        <div><h3>About 7&nbsp;GB of free disk</h3><p>The game installs itself into browser storage the first time you play.</p></div>
+      </li>
+      <li>
+        <span class="need-num">4</span>
+        <div><h3>Nothing else to install</h3><p>Windows gets a private copy of Python with the download. A Mac asks once for Apple's Command Line Tools — click <em>Install</em>.</p></div>
+      </li>
+      <li>
+        <span class="need-num">5</span>
+        <div><h3>Your own GTA IV</h3><p>A <strong>USA Xbox&nbsp;360 disc image</strong> and <strong>Title Update&nbsp;8</strong>. The launcher finds them for you. <a href="#help">Do not own it?</a></p></div>
+      </li>
+    </ul>
+  </section>
+
+  <!-- ── help ─────────────────────────────────────────────── -->
+  <section class="wrap block" id="help">
+    <div class="block-head">
+      <h2><span class="sec-num">05</span> If something goes wrong</h2>
+      <p class="block-sub">Most of these have one cause. Work down the list.</p>
+    </div>
+
+    <details open>
+      <summary>“No disc image found”</summary>
+      <p>
+        The installer and the launcher both look in your Downloads, Desktop, Documents and
+        Movies, and in <code>game-files</code> next to the launcher. If they missed it, put your
+        GTA&nbsp;IV <code>.iso</code> in <code>game-files</code> and run the launcher again. It
+        must be the <strong>Xbox&nbsp;360</strong> release — not PC or PS3.
+      </p>
+    </details>
+
+    <details>
+      <summary>“No Title Update 8 found”</summary>
+      <p>
+        The file must be named exactly
+        <code class="long">TU_1A581VI_000000K000000.0000000000205</code>. Drop it in
+        <code>game-files</code> too, or drag it onto <code>Play GTA IV</code>. If your browser
+        renamed it when you saved it, rename it back.
+      </p>
+    </details>
+
+    <details>
+      <summary>“The game isn't built in this folder”</summary>
+      <p>
+        You downloaded GitHub's <em>Source code</em> archive instead of the release. Go back to
+        <a href="https://github.com/noahwalters1980-lang/gta4-web/releases">Releases</a> and take
+        <code>gta4-web-&lt;version&gt;.zip</code>. That one has the compiled game inside.
+      </p>
+    </details>
+
+    <details>
+      <summary>It warns that my file is the wrong size</summary>
+      <p>
+        The USA disc is 7,835,492,352 bytes and Title Update&nbsp;8 is 3,715,072 bytes. A different
+        number usually means another region, another edition, or a rip that did not finish. It may
+        still run — but if the game misbehaves, that is why.
+      </p>
+    </details>
+
+    <details>
+      <summary>Windows shows “Windows protected your PC”</summary>
+      <p>
+        That is Windows' warning for any file you downloaded. Click <em>More info</em>, then
+        <em>Run anyway</em>. The file is a short text script: you can open it in Notepad and read
+        it before you run it. Nothing is installed without your click.
+      </p>
+    </details>
+
+    <details>
+      <summary>Windows says Python is not recognised</summary>
+      <p>
+        The download brings its own copy of Python, so this should not happen. Open the download
+        file again: it retries. If it still fails, install Python from
+        <a href="https://www.python.org/downloads/">python.org</a> and tick
+        <em>“Add python.exe to PATH”</em> on the first screen.
+      </p>
+    </details>
+
+    <details>
+      <summary>Chrome says the download may be dangerous</summary>
+      <p>
+        It is a small text file that does the steps for you, and you can open it in any editor to
+        read it. Choose <em>Keep</em>. Nothing is installed without your click, and nothing is
+        sent anywhere.
+      </p>
+    </details>
+
+    <details>
+      <summary>macOS will not open the download</summary>
+      <p>
+        Right-click <code>GTA IV on the Web.command</code>, choose <em>Open</em>, then confirm.
+        You do this once. If it says the file cannot be executed, open Terminal and run
+        <code>chmod +x ~/Downloads/"GTA IV on the Web.command"</code>, then open it again.
+      </p>
+    </details>
+
+    <details>
+      <summary>I already have the game folder</summary>
+      <p>
+        Run the download again. It sees the folder on your Desktop, skips the 35&nbsp;MB download,
+        restarts the Play helper and brings you back here. It takes seconds. You can delete the
+        download when you are done.
+      </p>
+    </details>
+
+    <details>
+      <summary>The site still says Download, not Play</summary>
+      <p>
+        The small helper is not running. Open the download file again: it finds the game on your
+        Desktop in a few seconds, restarts the helper and sends you back to this page. If Chrome
+        asks to allow access to devices on your local network, choose <em>Allow</em>. If it still
+        says Download, use the game folder's own <code>Play GTA IV</code> instead.
+      </p>
+    </details>
+
+    <details>
+      <summary>Can I use mods?</summary>
+      <p>
+        Yes, for files that replace a game file. Put them in the <code>mods</code> folder inside
+        <code>game-files</code>, with the same paths as in the game. For example
+        <code>common/data/handling.dat</code> changes how the cars drive. Start the game again and
+        the game reads your file instead of its own; the game's file is not changed, so take the
+        mod out and it is back. Use Xbox&nbsp;360 format files. Script mods and <code>.asi</code>
+        plugins do not work.
+      </p>
+    </details>
+
+    <details>
+      <summary>How do I remove the helper?</summary>
+      <p>
+        It listens on this computer only, and only this site may use it. To stop it starting with
+        your computer: on Windows press <strong>Win+R</strong>, type <code>shell:startup</code> and
+        delete <em>GTA IV on the Web helper</em>. On macOS delete
+        <code>~/Library/LaunchAgents/com.gta4web.helper.plist</code>. Then delete the
+        <em>GTA IV on the Web</em> folder on your Desktop.
+      </p>
+    </details>
+
+    <details>
+      <summary>The page will not load, or the screen stays black</summary>
+      <p>
+        Use Chrome or Edge, not Safari or Firefox. Then wait a minute on the first launch: the game
+        unpacks about 6.7&nbsp;GB into browser storage, and background tabs get slowed down, so keep
+        it in front.
+      </p>
+    </details>
+
+    <details>
+      <summary>It runs, but slowly</summary>
+      <p>
+        Total RAM matters most. 8&nbsp;GB is tight, 16&nbsp;GB is comfortable. Update your graphics
+        driver and close other tabs and apps. Press <strong>F8</strong> to see the frame rate.
+      </p>
+    </details>
+
+    <details>
+      <summary>Can I check my PC before the long install?</summary>
+      <p>
+        Yes. While the launcher is running, open
+        <code>http://localhost:8765/check.html</code>. It reports whether your browser and graphics
+        card can handle the game, before the install starts.
+      </p>
+    </details>
+
+    <details>
+      <summary>I do not own GTA IV</summary>
+      <p>
+        Then there is no path. This project ships the engine, not the game. You need the
+        Xbox&nbsp;360 disc, which you can rip yourself with a DVD drive — see
+        <a href="https://github.com/noahwalters1980-lang/gta4-web/blob/main/docs/DUMPING-en.md">the dumping guide</a>.
+        That rule is deliberate and it does not bend.
+      </p>
+    </details>
+
+    <details>
+      <summary>Can I play on my TV or another device?</summary>
+      <p>
+        Yes, over your own Wi-Fi. Start the launcher with <code>GTA4_WEB_LAN=1</code> and it prints
+        an address to open on the other device. Same network only — it is not a public server.
+        Phones and tablets mostly cannot run it yet.
+      </p>
+    </details>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-brand">
+      <span class="brand-mark">IV</span>
+      <span>GTA IV on the Web</span>
+    </div>
+    <p class="fine">
+      <strong>No game files are included or distributed here.</strong>
+      GTA&nbsp;IV is © Rockstar Games / Take-Two Interactive. This project is unofficial and not
+      affiliated with or endorsed by them. You must own the game to use it. The artwork on this
+      page comes from the game and belongs to Rockstar Games.
+    </p>
+    <p class="fine">
+      Web port by <a href="https://github.com/itzzace">itzzace</a>, built on
+      <a href="https://github.com/OZORDI/LibertyRecomp">Liberty&nbsp;Recompiled</a>,
+      LibertyRecompAndroid, the PS5 port and ReXGlue. Licensed GPL-3.0.
+      <a href="https://github.com/noahwalters1980-lang/gta4-web">Source on GitHub</a>.
+    </p>
+  </div>
+</footer>
+
+<script>
+  // The game needs desktop Chrome/Edge. Say so before anyone downloads on a phone.
+  (function () {
+    var agent = navigator.userAgent;
+    var desktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(agent);
+    var narrow = document.getElementById('narrow');
+    // (again when the window changes size: a narrow window is not a phone)
+    function check() {
+      narrow.hidden = window.matchMedia('(min-width: 820px)').matches && desktop;
+    }
+    check();
+    window.addEventListener('resize', check);
+    if (desktop && !/Chrome|Chromium|Edg\//.test(agent)) {
+      document.getElementById('browser').hidden = false;
+    }
+  })();
+
+  // Show the newest release, so the page never advertises an old build.
+  (function () {
+    var nodes = document.querySelectorAll('[data-latest]');
+    if (!nodes.length || !window.fetch) return;
+    fetch('/api/latest', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.version) return;
+        var size = d.size ? ' \u00b7 ' + Math.round(d.size / 1048576) + ' MB' : '';
+        nodes.forEach(function (n) { n.textContent = d.version + size; });
+      })
+      .catch(function () {});
+  })();
+
+  // A helper on this computer lets this page start the game. When it answers,
+  // every big button becomes Play GTA IV; the helper opens the game in a tab.
+  (function () {
+    var HELPER = 'http://127.0.0.1:8766';
+    var buttons = [].slice.call(document.querySelectorAll('[data-cta]'));
+    var notes = [].slice.call(document.querySelectorAll('[data-cta-note]'));
+    var chip = document.querySelector('[data-helper]');
+    var status = document.querySelector('[data-play-status]');
+    var anyway = document.querySelector('[data-start-anyway]');
+    if (!buttons.length) return;
+    var ready = false;
+    var tries = 0;
+    var launched = false;
+
+    function say(text) {
+      if (!status) return;
+      status.textContent = text || '';
+      status.hidden = !text;
+    }
+
+    function launch() {
+      // (the download sends people here with #play: start with no click at all)
+      if (!ready || launched || window.location.hash !== '#play') return;
+      launched = true;
+      window.location.replace(HELPER + '/play');
+    }
+
+    function intercept(info) {
+      ready = !!(info && info.ok);
+      if (!ready) return;
+      buttons.forEach(function (button) {
+        button.setAttribute('href', '#play');
+        button.setAttribute('data-mode', 'play');
+        button.textContent = 'Play GTA IV';
+      });
+      notes.forEach(function (note) {
+        note.textContent = 'Ready on this computer \u00b7 press Play';
+      });
+      if (chip) chip.hidden = false;
+      launch();
+    }
+
+    function later() {
+      // (right after the download the helper is still starting: keep asking)
+      tries += 1;
+      if (tries <= 8) {
+        setTimeout(probe, 3000);
+        return;
+      }
+      if (window.location.hash === '#play') {
+        say('The helper did not answer. Open the download file again.');
+      }
+      // (a browser can block the page's request to this computer: a normal
+      // link to the helper still works, and starts the game when it is there)
+      if (anyway) anyway.hidden = false;
+    }
+
+    function probe() {
+      if (ready || !window.fetch) return;
+      var controller = window.AbortController ? new AbortController() : null;
+      var timer = controller ? setTimeout(function () { controller.abort(); }, 2500) : null;
+      fetch(HELPER + '/health?t=' + Date.now(), {
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined
+      })
+        .then(function (response) { return response.ok ? response.json() : null; })
+        .then(function (data) {
+          if (timer) clearTimeout(timer);
+          if (data && data.ok) intercept(data);
+          else later();
+        })
+        .catch(function () { if (timer) clearTimeout(timer); later(); });
+    }
+    probe();
+
+    document.addEventListener('click', function (event) {
+      var button = event.target && event.target.closest ? event.target.closest('[data-cta]') : null;
+      if (!button || button.getAttribute('data-mode') !== 'play') return;
+      event.preventDefault();
+      say('Starting GTA IV\u2026 a new tab opens in a few seconds.');
+      var tab = window.open(HELPER + '/play', 'gta4_play');
+      if (!tab) window.location.href = HELPER + '/play';
+    });
+  })();
+</script>
+
+</body>
+</html>

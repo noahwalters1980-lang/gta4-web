@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+"""GTA IV on the Web: the small helper that lets the website start the game.
+
+The site is on the web; the game is on this computer. A web page cannot start a
+program, so this helper listens on http://127.0.0.1:8766 and does it when the
+page asks:
+
+  GET /health     { ok, game, iso, tu, phase }   is the game here, is it running
+  GET /play       starts the game (once) and shows a page that follows it
+  GET /state      { phase, error }               for that page
+
+It also starts itself at login, so the Play button keeps working after a
+restart:
+
+  python3 bridge.py --install     (the download does this for you)
+  python3 bridge.py --uninstall
+
+Everything stays on this computer. Nothing is uploaded.
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+from xml.sax.saxutils import escape
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.abspath(__file__)
+PORT = 8766
+GAME_PORT = 8765
+GAME_URL = f"http://localhost:{GAME_PORT}/"
+LOG = os.path.join(HERE, "bridge.log")
+SITE = "{{BASE}}"
+if not SITE.startswith("http"):
+    SITE = "https://gta-iv-on-the-web-2rfosg.freebuff.site"
+BUILD = os.path.join(HERE, "web", "build", "link", "gta4.wasm")
+FILES = os.path.join(HERE, "game-files")
+SITE_HOST = urlparse(SITE).hostname or ""
+PREVIEW_HOST = "gta-iv-on-the-web-2rfosg-preview.freebuff.site"
+
+STATE = {"phase": "idle", "error": ""}
+
+
+def allowed(host):
+    """This computer, and the site that installed the helper."""
+    host = (host or "").lower()
+    return host in ("127.0.0.1", "localhost", "::1", SITE_HOST, PREVIEW_HOST)
+LOCK = threading.Lock()
+LOG_LOCK = threading.Lock()
+
+
+def log(message):
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + message + "\n"
+    try:
+        with LOG_LOCK:
+            if os.path.exists(LOG) and os.path.getsize(LOG) > 1 << 20:
+                os.replace(LOG, LOG + ".1")
+            with open(LOG, "a", encoding="utf-8", errors="replace") as handle:
+                handle.write(line)
+    except OSError:
+        pass
+
+
+def listening(port=GAME_PORT):
+    with socket.socket() as sock:
+        sock.settimeout(0.4)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+def game_files():
+    """(disc image, title update) in game-files: a quick check, no searching."""
+    iso = tu = False
+    try:
+        for name in os.listdir(FILES):
+            full = os.path.join(FILES, name)
+            if not os.path.isfile(full):
+                continue
+            if name.lower().endswith(".iso") and os.path.getsize(full) == 7835492352:
+                iso = True
+            elif name.upper().startswith("TU_1A581VI"):
+                tu = True
+    except OSError:
+        pass
+    return iso, tu
+
+
+def spawn(program):
+    """Start a Python script here, detached, with no window and no console."""
+    kwargs = {
+        "cwd": HERE,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = 0x00000008 | 0x08000000  # DETACHED_PROCESS | CREATE_NO_WINDOW
+    else:
+        kwargs["start_new_session"] = True
+    return subprocess.Popen([sys.executable] + program, **kwargs)
+
+
+def start_game():
+    """Start the local game server, then let the page open it. Returns an error text or ''."""
+    sys.path.insert(0, HERE)
+    try:
+        import play  # the launcher that came with the game: same search rules
+    except Exception as error:  # noqa: BLE001
+        return f"The launcher is missing from this folder ({error}). Download the game again."
+    if not os.path.isfile(BUILD):
+        return ("The game is not in this folder yet. Download it again from " + SITE + "/#download")
+    print("Looking for your GTA IV files...", flush=True)
+    disc = play.pick(play.search(["*.iso"]), play.DISC_SIZE)
+    update = play.pick(
+        play.search([play.UPDATE_NAME.lower(), "tu_*.bin", "tu_*"]),
+        play.UPDATE_SIZE,
+        play.UPDATE_NAME,
+    )
+    if not disc or not os.path.isfile(disc):
+        return (
+            "No GTA IV disc image found.\n\nPut your USA Xbox 360 .iso in this folder:\n"
+            + FILES
+        )
+    if os.path.getsize(disc) != play.DISC_SIZE:
+        return (
+            f"That disc image is {os.path.getsize(disc):,} bytes. The USA Xbox 360 one is "
+            f"{play.DISC_SIZE:,} bytes.\n\nUse the Xbox 360 release, not PC or PS3."
+        )
+    if not update or not os.path.isfile(update):
+        return (
+            "No Title Update 8 found.\n\nPut "
+            + play.UPDATE_NAME
+            + " in this folder:\n"
+            + FILES
+        )
+    if os.path.getsize(update) != play.UPDATE_SIZE:
+        return (
+            f"That Title Update is {os.path.getsize(update):,} bytes. Title Update 8 is "
+            f"{play.UPDATE_SIZE:,} bytes.\n\nGet the full file and try again."
+        )
+    serve = os.path.join(HERE, "web", "scripts", "serve.py")
+    key = os.path.join(HERE, "LibertyRecompLib", "aes_key.bin")
+    args = [
+        "-I",
+        serve,
+        os.path.join(HERE, "web", "build", "link"),
+        disc,
+        update,
+        key,
+        str(GAME_PORT),
+    ]
+    log("starting the game: " + disc)
+    process = spawn(args)
+    for _ in range(150):
+        if listening():
+            log("the game server is up")
+            return ""
+        if process.poll() is not None:
+            log(f"the game server stopped with code {process.returncode}")
+            return "The game stopped before it started. Download it again from the site."
+        time.sleep(0.2)
+    return "The game is taking too long to start. Press Play again."
+
+
+def started():
+    """Start the game in a background thread; the page follows /state."""
+    with LOCK:
+        if STATE["phase"] in ("starting", "running") and (
+            STATE["phase"] == "starting" or listening()
+        ):
+            return
+        if listening():
+            STATE["phase"] = "running"
+            STATE["error"] = ""
+            return
+        STATE["phase"] = "starting"
+        STATE["error"] = ""
+
+    def run():
+        error = start_game()
+        STATE["error"] = error or ""
+        STATE["phase"] = "error" if error else "running"
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>GTA IV is starting</title>
+<style>
+ body {{ font: 17px/1.55 -apple-system, "Segoe UI", system-ui, sans-serif; background: #101114;
+        color: #ece9e2; max-width: 640px; margin: 0 auto; padding: 48px 22px; }}
+ h1 {{ font-size: 30px; line-height: 1.1; margin: 0 0 14px; }}
+ p {{ margin: 0 0 14px; color: #b9b6ae; }}
+ #e {{ color: #ff6b5a; white-space: pre-wrap; }}
+ a {{ color: #f5b301; }}
+</style></head><body>
+<h1 id="h">Starting GTA IV&hellip;</h1>
+<p id="p">The game opens here in a few seconds. The first start takes longer.</p>
+<p id="e" hidden></p>
+<p><a href="{site}/#help">If it does not start, read this</a></p>
+<script>
+var tries = 0, box = document.getElementById('e'), head = document.getElementById('h');
+function show(text) {{
+  head.textContent = 'GTA IV did not start';
+  box.hidden = false;
+  box.textContent = text;
+}}
+function poll() {{
+  fetch('/state?t=' + Date.now(), {{ cache: 'no-store' }})
+    .then(function (r) {{ return r.json(); }})
+    .then(function (d) {{
+      if (d.phase === 'running') {{
+        document.getElementById('p').textContent = 'GTA IV is ready. Opening it...';
+        location.replace('{game}');
+        return;
+      }}
+      if (d.phase === 'error') {{ show(d.error || 'Try again.'); return; }}
+      if (++tries < 75) setTimeout(poll, 400);
+      else show('The game is taking too long. Press Play on the site again.');
+    }})
+    .catch(function () {{ show('The helper stopped. Open the game folder and run Play GTA IV there.'); }});
+}}
+poll();
+</script></body></html>"""
+
+INFO = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>GTA IV on the Web helper</title>
+<style>body{{font:17px/1.55 -apple-system,"Segoe UI",system-ui,sans-serif;background:#101114;color:#ece9e2;
+max-width:640px;margin:0 auto;padding:48px 22px}}a{{color:#f5b301}}</style></head><body>
+<h1>GTA IV on the Web</h1>
+<p>The helper for the Play button is running on this computer. The game is at
+<a href="{game}">{game}</a>.</p>
+<p>Press Play GTA IV on <a href="{site}">{site}</a>.</p>
+</body></html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 20
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def cors(self):
+        origin = self.headers.get("Origin")
+        self.send_header("Access-Control-Allow-Origin", origin or "*")
+        self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "content-type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Access-Control-Max-Age", "600")
+
+    def ours(self):
+        """Only this site (and this computer) may start the game."""
+        origin = self.headers.get("Origin")
+        if origin:
+            return allowed(urlparse(origin).hostname)
+        # (a top-level navigation has no Origin: check where it came from)
+        referer = self.headers.get("Referer")
+        if referer:
+            return allowed(urlparse(referer).hostname)
+        return True
+
+    def reply(self, body, ctype, status=200):
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(status)
+        self.cors()
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    def do_OPTIONS(self):
+        if not self.ours():
+            return self.reply("no", "text/plain", 403)
+        self.send_response(204)
+        self.cors()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        self.route()
+
+    def do_HEAD(self):
+        self.route()
+
+    def do_POST(self):
+        self.route()
+
+    def route(self):
+        if not self.ours():
+            return self.reply("no", "text/plain", 403)
+        path = urlparse(self.path).path.rstrip("/") or "/"
+        if path == "/health":
+            iso, tu = game_files()
+            return self.reply(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "game": os.path.isfile(BUILD),
+                        "iso": iso,
+                        "tu": tu,
+                        "phase": STATE["phase"],
+                        "running": listening(),
+                    }
+                ),
+                "application/json",
+            )
+        if path == "/state":
+            return self.reply(
+                json.dumps({"phase": STATE["phase"], "error": STATE["error"]}),
+                "application/json",
+            )
+        if path == "/play":
+            started()
+            return self.reply(PAGE.format(site=SITE, game=GAME_URL), "text/html; charset=utf-8")
+        if path == "/":
+            return self.reply(INFO.format(site=SITE, game=GAME_URL), "text/html; charset=utf-8")
+        return self.reply("not found", "text/plain", 404)
+
+
+def serve():
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        return  # (already running: that is the normal case)
+    server.daemon_threads = True
+    log(f"helper listening on http://127.0.0.1:{PORT}")
+    server.serve_forever()
+
+
+def python_windowed():
+    if os.name != "nt":
+        return sys.executable
+    windowed = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    return windowed if os.path.isfile(windowed) else sys.executable
+
+
+def autostart():
+    if sys.platform == "darwin":
+        return os.path.join(
+            os.path.expanduser("~"), "Library", "LaunchAgents", "com.gta4web.helper.plist"
+        )
+    if os.name == "nt":
+        home = os.environ.get("APPDATA") or os.path.expanduser("~")
+        return os.path.join(
+            home,
+            "Microsoft",
+            "Windows",
+            "Start Menu",
+            "Programs",
+            "Startup",
+            "GTA IV on the Web helper.vbs",
+        )
+    return ""
+
+
+PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.gta4web.helper</string>
+  <key>ProgramArguments</key>
+  <array><string>{python}</string><string>{script}</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key><string>{log}</string>
+  <key>StandardErrorPath</key><string>{log}</string>
+</dict></plist>
+"""
+
+
+def install_autostart():
+    path = autostart()
+    if not path:
+        return ""
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if sys.platform == "darwin":
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(
+                    PLIST.format(
+                        python=escape(sys.executable), script=escape(SCRIPT), log=escape(LOG)
+                    )
+                )
+            subprocess.run(["launchctl", "unload", path], capture_output=True, check=False)
+            subprocess.run(["launchctl", "load", path], capture_output=True, check=False)
+        elif os.name == "nt":
+            quote = '"'
+            run = (
+                "sh.Run "
+                + quote * 3
+                + python_windowed()
+                + quote * 2
+                + " "
+                + quote * 2
+                + SCRIPT
+                + quote * 3
+                + ", 0, False"
+            )
+            with open(path, "w", encoding="ascii", errors="replace") as handle:
+                handle.write('Set sh = CreateObject("WScript.Shell")\r\n' + run + "\r\n")
+        return path
+    except OSError as error:
+        log(f"could not install the autostart entry: {error}")
+        return ""
+
+
+def remove_autostart():
+    path = autostart()
+    if not path:
+        return False
+    try:
+        os.remove(path)
+        return True
+    except OSError:
+        return False
+
+
+def install():
+    if listening(PORT):
+        log("helper already running")
+    else:
+        spawn([SCRIPT])
+        for _ in range(25):
+            if listening(PORT):
+                break
+            time.sleep(0.2)
+    path = install_autostart()
+    if not listening(PORT) and path and os.name == "nt":
+        try:
+            subprocess.Popen(["wscript", path])
+            for _ in range(25):
+                if listening(PORT):
+                    break
+                time.sleep(0.2)
+        except OSError:
+            pass
+    ok = listening(PORT)
+    log(f"installed: helper={'up' if ok else 'down'} autostart={path or 'none'}")
+    print(f"Helper: {'running' if ok else 'not running'}")
+    if path:
+        print(f"Starts with this computer: {path}")
+    return 0 if ok else 1
+
+
+def main():
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
+    if "--install" in sys.argv:
+        sys.exit(install())
+    if "--uninstall" in sys.argv:
+        removed = remove_autostart()
+        print("Removed from startup." if removed else "Nothing to remove from startup.")
+        sys.exit(0)
+    log("bridge.py started")
+    serve()
+
+
+if __name__ == "__main__":
+    main()
