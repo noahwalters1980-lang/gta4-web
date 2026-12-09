@@ -39,7 +39,7 @@ when it finds them.
 
 Only if it says it cannot find them, put these two files here:
 
-  - GTA IV for the USA Xbox 360, as an .iso
+  - GTA IV for the Xbox 360, as an .iso, any region
       (for example "Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso", 7,835,492,352 bytes)
   - Its Title Update 8: TU_1A581VI_000000K000000.0000000000205 (3,715,072 bytes)
 
@@ -90,7 +90,7 @@ GTA IV on the Web $VERSION - the Xbox 360 game, recompiled to run in your browse
 1. Use Chrome or Edge. Windows needs nothing else: the launcher downloads its own Python.
    On a Mac, install the Apple developer tools if it asks (xcode-select --install).
 2. Double-click "Play GTA IV" (Mac: right-click > Open the first time). The launcher finds your
-   own GTA IV (USA, Xbox 360) .iso and Title Update 8 by itself. The game opens at
+   own GTA IV (Xbox 360, any region) .iso and Title Update 8 by itself. The game opens at
    http://localhost:8765/ and installs into the browser the first time (a few minutes).
 3. Keep the window that opens running while you play; close it to stop.
 

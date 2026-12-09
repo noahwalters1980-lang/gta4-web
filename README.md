@@ -10,15 +10,15 @@
 > Go star the original projects and support them.
 
 ## Play it
-You need your **own** GTA IV for the **USA Xbox 360**. No game files come with this.
+You need your **own** GTA IV for the **Xbox 360**, in any region. No game files come with this.
 
 1. **Install** [Python 3](https://www.python.org/downloads/) (on Windows, tick *Add python.exe to PATH*) and **Chrome** or **Edge**.
 2. **Download** `gta4-web-<version>.zip` with the download button on [the site](https://gta-iv-on-the-web-2rfosg.freebuff.site/) (or from [Releases](../../releases)) and unzip it.
 3. **Double-click** `Play GTA IV` (`Play GTA IV.command` on a Mac: right-click it and pick *Open* the first time; `Play GTA IV.bat` on Windows). The launcher finds your own game files by itself: it looks in `game-files/`, your Downloads, Desktop, Documents, Movies and any mounted drive for
-   - the USA Xbox 360 disc as an `.iso`, for example `Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso` (7,835,492,352 bytes), and
+   - the Xbox 360 disc as an `.iso`, any region (for example `Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso`, 7,835,492,352 bytes), and
    - Title Update 8, `TU_1A581VI_000000K000000.0000000000205` (3,715,072 bytes).
 
-   If it cannot find them, it names the folder to put both in; then run it again. Only the **USA Xbox 360** disc works, not PC, PS3 or another region. The game opens in your browser at http://localhost:8765/.
+   It finds them in `game-files`, the release folder, Downloads, Desktop, Documents or Movies, and links the disc into `game-files` so a later start needs no search. Only the **Xbox 360** disc works (any region), not PC or PS3. The game opens in your browser at http://localhost:8765/.
 
 The first start installs the game into the browser, which takes a few minutes and about 8 GB of space. After that it starts in seconds. Keep the small window that opens running while you play, and close it to stop.
 
@@ -30,7 +30,7 @@ The first start installs the game into the browser, which takes a few minutes an
 
 ### If it doesn't start
 - **Use Chrome or Edge** on a computer with about 8 GB of free memory. Safari, Firefox and iPhone / iPad browsers can't run it yet. While the game's window is open, http://localhost:8765/check.html shows what your browser is missing.
-- **"No disc image found"** means the `.iso` isn't in `game-files`. Only the **USA** Xbox 360 disc works, not PC, PS3 or other editions.
+- **"No disc image found"** means no `.iso` of 6 GB or more was found. Only the **Xbox 360** disc works (any region), not PC or PS3.
 - **Stuck installing?** Keep the tab in front: browsers slow down background tabs.
 - **Play from another device on your Wi-Fi** (experimental, the server on a Mac for now): start it with `GTA4_WEB_LAN=1 python3 play.py` and open the setup address it prints on the other device, which walks you through trusting the certificate once. Phones and tablets mostly can't run the game yet: check them with `check.html` first.
 

@@ -115,7 +115,7 @@ def start_game():
     if not os.path.isfile(BUILD):
         return ("The game is not in this folder yet. Download it again from " + SITE + "/#download")
     print("Looking for your GTA IV files...", flush=True)
-    disc = play.pick(play.search(["*.iso"]), play.DISC_SIZE)
+    disc, kind = play.find_disc()
     update = play.pick(
         play.search([play.UPDATE_NAME.lower(), "tu_*.bin", "tu_*"]),
         play.UPDATE_SIZE,
@@ -123,14 +123,19 @@ def start_game():
     )
     if not disc or not os.path.isfile(disc):
         return (
-            "No GTA IV disc image found.\n\nPut your USA Xbox 360 .iso in this folder:\n"
+            "No GTA IV disc image found.\n\nPut your GTA IV Xbox 360 .iso in this folder:\n"
             + FILES
+            + "\n\nor in Downloads, Desktop or Documents: the launcher finds it there. "
+            "Any region works (USA, Europe, Australia, Japan)."
         )
-    if os.path.getsize(disc) != play.DISC_SIZE:
+    if kind == "other":
         return (
-            f"That disc image is {os.path.getsize(disc):,} bytes. The USA Xbox 360 one is "
-            f"{play.DISC_SIZE:,} bytes.\n\nUse the Xbox 360 release, not PC or PS3."
+            f"{os.path.basename(disc)} is an Xbox 360 disc, but not GTA IV.\n\n"
+            "Use your GTA IV Xbox 360 disc image; any region works."
         )
+    disc, note = play.adopt(disc)
+    if note:
+        print(note, flush=True)
     if not update or not os.path.isfile(update):
         return (
             "No Title Update 8 found.\n\nPut "
