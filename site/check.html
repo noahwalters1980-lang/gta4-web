@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can this computer run GTA IV on the Web?</title>
+<meta name="description" content="A few seconds of checks before you download: browser, graphics card, memory and free space for GTA IV on the Web.">
+<meta name="theme-color" content="#f1efea">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .check { max-width: 760px; }
+  .check h1 { font-family: var(--display); font-weight: 700; font-size: clamp(30px, 5vw, 46px); line-height: 1.02; margin: 0 0 10px; }
+  .check code, .check .fine code { overflow-wrap: anywhere; }
+  .check .lede { margin: 0 0 26px; }
+  #summary { font-family: var(--label); font-size: 15px; letter-spacing: 0.06em; text-transform: uppercase;
+             border: 2px solid var(--ink); padding: 12px 14px; margin: 0 0 22px; }
+  #summary.ok { background: #e7f3e2; }
+  #summary.bad { background: #ffe6e0; }
+  #summary.wait { background: #f4f1e8; }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 22px; }
+  td { padding: 9px 6px; border-bottom: 1px solid rgba(0, 0, 0, 0.14); vertical-align: top; }
+  td:first-child { width: 38%; font-weight: 600; }
+  .ok { color: #1c6b2a; }
+  .bad { color: #a3200f; }
+  .warn { color: #8a5a00; }
+  .dim { color: #6b675e; }
+  .check .actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 26px 0 0; }
+  .check .fine { margin-top: 26px; color: #5f5b52; }
+  .check .fine a { color: var(--ink); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="/">
+      <span class="brand-mark">IV</span>
+      <span class="brand-text">GTA IV <em>on the web</em></span>
+    </a>
+    <nav>
+      <a href="/#download">Download</a>
+      <a href="/#steps">How it works</a>
+      <a href="/#help">Help</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap block check">
+  <h1>Can this computer run it?</h1>
+  <p class="lede">
+    A few seconds of checks, before the download. The game needs desktop Chrome or Edge, a
+    graphics card with WebGPU, and about 8&nbsp;GB of free space.
+  </p>
+
+  <p id="summary" class="wait">Checking…</p>
+  <table id="rows"></table>
+
+  <div class="actions">
+    <a class="button" href="/start">Download &amp; play</a>
+    <a href="/">Back to the site</a>
+  </div>
+
+  <p class="fine">
+    Two checks cannot run here: the game needs a page that is isolated from other sites (shared
+    memory), and only the local game page is. The launcher's own check,
+    <code>http://localhost:8765/check.html</code>, tests those after it starts. Nothing about this
+    computer is sent anywhere: the checks run in this tab.
+  </p>
+</main>
+
+<script>
+  (function () {
+    var rows = document.getElementById('rows'), summary = document.getElementById('summary');
+    var fatal = 0, warnings = 0;
+
+    function add(name, state, detail) {
+      var tr = rows.insertRow(), cell = tr.insertCell();
+      cell.textContent = name;
+      var value = tr.insertCell();
+      value.className = state;
+      value.textContent = (state === 'ok' ? '\u2713 ' : state === 'bad' ? '\u2717 ' : '! ') + detail;
+      if (state === 'bad') fatal++;
+      if (state === 'warn') warnings++;
+    }
+    function need(name, ok, good, bad) { add(name, ok ? 'ok' : 'bad', ok ? good : bad); }
+    var gib = function (bytes) { return (bytes / 1073741824).toFixed(1) + ' GB'; };
+
+    var agent = navigator.userAgent;
+    var chromium = /Chrome\/|Chromium\/|Edg\//.test(agent) && !/OPR\//.test(agent);
+    need('Browser', chromium, 'Chrome or Edge',
+         'use Chrome or Edge: Safari and Firefox cannot run the game yet');
+    need('Desktop computer', !/Android|iPhone|iPad|iPod|Mobile/i.test(agent), 'yes',
+         'this is a phone or tablet: the game needs a desktop');
+
+    need('WebAssembly 64-bit memory', (function () {
+      try {
+        return WebAssembly.validate(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 5, 4, 1, 0x05, 1, 1]));
+      } catch (e) { return false; }
+    })(), 'supported', 'not supported by this browser');
+
+    if (!navigator.gpu) {
+      need('WebGPU', false, '', 'not available: update Chrome or Edge');
+    } else {
+      navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).then(function (adapter) {
+        need('WebGPU', !!adapter, 'available', 'no graphics card found for WebGPU');
+        if (adapter) {
+          var info = adapter.info || {};
+          add('Graphics card', 'ok', [info.vendor, info.architecture, info.description]
+            .filter(Boolean).join(' ') || 'reported, name unknown');
+          var has = function (f) { return adapter.features.has(f); };
+          add('Compressed textures', has('texture-compression-bc') ? 'ok' : 'warn',
+              has('texture-compression-bc') ? 'yes' : 'no: textures take more memory and load slower');
+        }
+        return navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null;
+      }).then(function (estimate) {
+        if (!estimate) return;
+        var free = (estimate.quota || 0) - (estimate.usage || 0);
+        add('Space for the game', free >= 8e9 ? 'ok' : 'warn',
+            gib(free) + (free >= 8e9 ? '' : ' (the install needs about 6.7 GB)'));
+      }).catch(function () {
+        add('Graphics card', 'warn', 'could not be checked');
+      }).then(finish);
+    }
+
+    if (navigator.deviceMemory) add('Memory (as the browser reports it)', 'ok', navigator.deviceMemory + ' GB or more');
+    add('Processor threads', navigator.hardwareConcurrency >= 4 ? 'ok' : 'warn',
+        String(navigator.hardwareConcurrency || '?'));
+
+    function finish() {
+      summary.className = fatal ? 'bad' : 'ok';
+      summary.textContent = fatal
+        ? fatal + (fatal > 1 ? ' things are' : ' thing is') + ' missing: the game will not run here yet.'
+        : 'This computer has what the game needs.' +
+          (warnings ? ' The warnings may cost speed or memory.' : '');
+    }
+    if (!navigator.gpu) finish();
+  })();
+</script>
+
+</body>
+</html>

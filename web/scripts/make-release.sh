@@ -4,6 +4,7 @@
 # Controls pictures (our own; the game's menu textures are patched on the
 # player's computer), the RPF key, and the launchers. No game files.
 # Usage: make-release.sh <version>      writes web/dist/gta4-web-<version>.zip
+# GTA4_ROOT=<a folder with the same layout> builds from there (a test run).
 set -eu
 GTA4_ROOT=${GTA4_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
 VERSION=${1:?usage: make-release.sh <version>}
@@ -30,18 +31,33 @@ cp -R "$GTA4_ROOT/ps5/assets/fonts" "$STAGE/ps5/assets/"
 cp "$GTA4_ROOT/LibertyRecompLib/aes_key.bin" "$STAGE/LibertyRecompLib/"
 cp "$GTA4_ROOT/LICENSE" "$STAGE/LICENSE.txt"
 cat > "$STAGE/game-files/PUT YOUR GAME FILES HERE.txt" <<'EOF'
-Put these two files in this folder:
+You usually do not need this folder.
+
+Double-click "Play GTA IV" first. The launcher looks for your game files in your
+Downloads, Desktop, Documents, Movies and any mounted drive, and starts the game
+when it finds them.
+
+Only if it says it cannot find them, put these two files here:
 
   - GTA IV for the USA Xbox 360, as an .iso
       (for example "Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso", 7,835,492,352 bytes)
   - Its Title Update 8: TU_1A581VI_000000K000000.0000000000205 (3,715,072 bytes)
 
-Then double-click "Play GTA IV" (Mac: Play GTA IV.command, Windows: Play GTA IV.bat).
 No game files come with this release: they have to be your own.
+EOF
+mkdir -p "$STAGE/game-files/mods"
+cat > "$STAGE/game-files/mods/PUT YOUR MODS HERE.txt" <<'EOF'
+Mods go here, with the same paths as in the installed game: a file replaces the
+game's own. For example common/data/handling.dat changes how the cars drive.
+Use Xbox 360 format files. Script mods and .asi plugins do not work.
+Start the game again after you add or remove a mod; take the file out and the
+game's own file is back.
 EOF
 printf '#!/bin/bash\ncd "$(dirname "$0")" && exec python3 play.py "$@"\n' > "$STAGE/Play GTA IV.command"
 printf '#!/bin/bash\ncd "$(dirname "$0")" && exec python3 play.py "$@"\n' > "$STAGE/play.sh"
-printf '@echo off\r\ncd /d "%%~dp0"\r\nwhere py >nul 2>nul && (py -3 play.py %%*) || (python play.py %%*)\r\nif errorlevel 1 pause\r\n' \
+# (the private Python the Windows installer puts beside it first: a PC with
+# no Python of its own still plays, and nothing has to be installed by hand)
+printf '@echo off\r\ncd /d "%%~dp0"\r\nset "PY="\r\nif exist "python\\python.exe" set "PY=python\\python.exe"\r\nif not defined PY where py >nul 2>nul && set "PY=py -3"\r\nif not defined PY set "PY=python"\r\n%%PY%% play.py %%*\r\nif errorlevel 1 pause\r\n' \
   > "$STAGE/Play GTA IV.bat"
 chmod +x "$STAGE/Play GTA IV.command" "$STAGE/play.sh" "$STAGE/play.py"
 # The builder's home folder, which compiled-in source file names carry (log
@@ -70,10 +86,13 @@ cat > "$STAGE/README.txt" <<EOF
 GTA IV on the Web $VERSION - the Xbox 360 game, recompiled to run in your browser.
 
 1. Install Python 3 (python.org; on Windows tick "Add python.exe to PATH") and Chrome or Edge.
-2. Put your own GTA IV (USA, Xbox 360) .iso and Title Update 8 in game-files/.
-3. Double-click "Play GTA IV" (Mac: right-click > Open the first time). The game opens at
-   http://localhost:8765/ and installs itself into the browser the first time (a few minutes).
-4. Keep the window that opens running while you play; close it to stop.
+2. Double-click "Play GTA IV" (Mac: right-click > Open the first time). The launcher finds your
+   own GTA IV (USA, Xbox 360) .iso and Title Update 8 by itself. The game opens at
+   http://localhost:8765/ and installs into the browser the first time (a few minutes).
+3. Keep the window that opens running while you play; close it to stop.
+
+If it says it cannot find your game files, put them in game-files/ and run it again.
+Mods: put files in game-files/mods/ with the game's own paths (see the note in that folder).
 
 Keyboard: WASD to move, mouse to look, Enter/Esc in menus. A controller works too.
 F8 shows the FPS counter. Saves stay in this browser: back them up from the hub's Saves page.

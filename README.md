@@ -13,15 +13,16 @@
 You need your **own** GTA IV for the **USA Xbox 360**. No game files come with this.
 
 1. **Install** [Python 3](https://www.python.org/downloads/) (on Windows, tick *Add python.exe to PATH*) and **Chrome** or **Edge**.
-2. **Download** `gta4-web-<version>.zip` from [Releases](../../releases) and unzip it.
-3. **Put your game files** in its `game-files` folder:
-   | File | Size |
-   |---|---|
-   | The USA Xbox 360 disc as an `.iso`, for example `Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso` | 7,835,492,352 bytes |
-   | Title Update 8: `TU_1A581VI_000000K000000.0000000000205` | 3,715,072 bytes |
-4. **Double-click** `Play GTA IV` (`Play GTA IV.command` on a Mac: right-click it and pick *Open* the first time; `Play GTA IV.bat` on Windows). The game opens in your browser at http://localhost:8765/.
+2. **Download** `gta4-web-<version>.zip` with the download button on [the site](https://gta-iv-on-the-web-2rfosg.freebuff.site/) (or from [Releases](../../releases)) and unzip it.
+3. **Double-click** `Play GTA IV` (`Play GTA IV.command` on a Mac: right-click it and pick *Open* the first time; `Play GTA IV.bat` on Windows). The launcher finds your own game files by itself: it looks in `game-files/`, your Downloads, Desktop, Documents, Movies and any mounted drive for
+   - the USA Xbox 360 disc as an `.iso`, for example `Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso` (7,835,492,352 bytes), and
+   - Title Update 8, `TU_1A581VI_000000K000000.0000000000205` (3,715,072 bytes).
+
+   If it cannot find them, it names the folder to put both in; then run it again. Only the **USA Xbox 360** disc works, not PC, PS3 or another region. The game opens in your browser at http://localhost:8765/.
 
 The first start installs the game into the browser, which takes a few minutes and about 8 GB of space. After that it starts in seconds. Keep the small window that opens running while you play, and close it to stop.
+
+**Mods:** put files in `game-files/mods` with the paths they have in the game (`common/data/handling.dat`), then start the game again. See [docs/MOD_SUPPORT.md](docs/MOD_SUPPORT.md).
 
 **Controls:** WASD and the mouse, Enter and Esc in menus, or plug in a controller. **F8** shows the FPS counter, and the buttons in the top right switch to fullscreen.
 

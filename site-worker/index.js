@@ -17,7 +17,9 @@ const INSTALLERS = {
   "/start/mac": { asset: "/install/mac.command", name: "GTA IV on the Web.command" },
 };
 const POINTER = "latest.json";
-const UPLOAD_TOKEN = "8f3c1d6b09a84e57b2d0f4c9a6e1735d";
+// The upload token is a Worker secret (env.UPLOAD_TOKEN), not in this file: the
+// source is public, and anyone with the token could replace the download.
+// Without it, uploads are off; the download keeps working.
 const REPOS = ["noahwalters1980-lang/gta4-web", "itzzace/gta4-web"];
 const FALLBACK = {
   version: "v0.1.8",
@@ -121,7 +123,9 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/_put/") && request.method === "POST") {
-      if (url.pathname.slice("/_put/".length) !== UPLOAD_TOKEN) {
+      const token = env.UPLOAD_TOKEN || "";
+      if (!token) return json({ error: "uploads are off" }, 503);
+      if (url.pathname.slice("/_put/".length) !== token) {
         return json({ error: "no" }, 403);
       }
       if (!env.FILES) return json({ error: "no storage" }, 500);
@@ -196,6 +200,11 @@ export default {
           "x-content-type-options": "nosniff",
         },
       });
+    }
+
+    if (url.pathname === "/check") {
+      // (the page's "check this computer" link)
+      return env.ASSETS.fetch(new URL("/check.html", url));
     }
 
     if (url.pathname === "/api/latest") {

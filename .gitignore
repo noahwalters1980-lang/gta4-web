@@ -812,3 +812,4 @@ web/*.mov
 web/*.png
 web/*.jpg
 web/dist/
+.secrets/

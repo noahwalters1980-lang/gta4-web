@@ -46,6 +46,32 @@ APP0 = {"/app0/hub/": os.path.join(PS5, "package", "hub"), "/app0/fonts/": os.pa
 
 FILES = os.path.abspath(os.environ.get("GTA4_WEB_FILES", os.path.join(ROOT, "web", "files")))
 HOST = {name: os.path.join(FILES, name) for name in ("install",)}
+# Mods: loose files under game-files/mods (or GTA4_MODS_DIR), the same paths as
+# in the installed game (common/data/handling.dat). The page asks for the ones
+# it has (/mods/list) and mounts them over the installed game, so a mod file
+# replaces the game's own. Read-only, and only these files: no folders.
+MODS = os.path.abspath(os.environ.get("GTA4_MODS_DIR", os.path.join(ROOT, "game-files", "mods")))
+MODS_MAX = 256 << 20  # (all of them together)
+
+
+def mod_files():
+    """Every file in the mods folder: "<size>\t<path>" lines, relative to it."""
+    found, total = [], 0
+    for base, dirs, names in os.walk(MODS, onerror=lambda _e: None):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(names):
+            if name.startswith("."):
+                continue
+            full = os.path.join(base, name)
+            try:
+                size = os.path.getsize(full)
+            except OSError:
+                continue
+            if total + size > MODS_MAX:
+                break
+            total += size
+            found.append(f"{size}\t{os.path.relpath(full, MODS).replace(os.sep, '/')}")
+    return "\n".join(found) + ("\n" if found else "")
 for folder in HOST.values():
     os.makedirs(folder, exist_ok=True)
 
@@ -102,6 +128,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             root = HOST[match.group(1)]
             full = os.path.abspath(os.path.join(root, match.group(2)))
             return full if full.startswith(root + os.sep) and os.path.isfile(full) else None
+        if path.startswith("/mods/file/"):
+            full = os.path.abspath(os.path.join(MODS, path[len("/mods/file/"):]))
+            return full if full.startswith(MODS + os.sep) and os.path.isfile(full) else None
         if path == "/iso/gta4.iso":
             return ISO
         if path == "/iso/tu8":
@@ -207,6 +236,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         match = re.match(r"/host/list/(install)$", path)
         if match:
             return self.text(listing(match.group(1)))
+        if path == "/mods/list":
+            return self.text(mod_files())
         try:
             self.serve(True)
         except (BrokenPipeError, ConnectionResetError):
@@ -302,6 +333,7 @@ if __name__ == "__main__":
         server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
         print(f"serving {SITE} on http://127.0.0.1:{PORT} (iso: {ISO})", flush=True)
         server.serve_forever()
+        sys.exit(0)  # (serve_forever only returns on an error)
     ip = lan_address()
     certs = os.path.join(FILES, "lan-cert")
     subprocess.run(["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lan-cert.sh"), certs, ip],

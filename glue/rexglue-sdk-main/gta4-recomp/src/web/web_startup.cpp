@@ -15,6 +15,10 @@
  * 3. If the game is not installed yet, the installer runs without its dialog
  *    (which needs a renderer), from the mounted disc and update, and reports
  *    progress to the console.
+ * 4. Mods: the files in game-files/mods on the computer (the server's
+ *    /mods/list) are mounted read-only and the guest's game:\<path> is
+ *    pointed at them (rex_web_mount_mods, called by GTA4App::OnPostSetup once
+ *    the game is installed).
  *
  * @license     BSD 3-Clause License
  */
@@ -26,17 +30,24 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <unistd.h>
 #include <thread>
+#include <vector>
 
+#include <emscripten.h>
 #include <emscripten/console.h>
 #include <emscripten/wasmfs.h>
 #include <sys/stat.h>
 
 #include <rex/chrono/clock.h>
+#include <rex/filesystem.h>
+#include <rex/filesystem/devices/host_path_device.h>
+#include <rex/runtime.h>
 
 #include "install/gta4_installer.h"
+#include "web_host_files.h"
 
 // Reports guest threads stuck in a kernel wait (core/ps5_diag_web.cpp).
 extern "C" void rex_web_start_wait_monitor();
@@ -263,4 +274,101 @@ extern "C" void rex_web_main_thread_init() {
   if (mounted) {
     InstallIfNeeded();
   }
+}
+
+// Called by GTA4App::OnPostSetup once the game is installed: the files in
+// game-files/mods on the computer, which the server lists at /mods/list
+// (serve.py). They are mounted read-only, in a folder of their own, and the
+// guest's paths are pointed at that folder: game:\<path> and d:\<path>, and
+// the folder forms the game's own mounts can leave (common:\data\x for
+// common/data/x, and so on). The installed file stays as it is, so a mod can
+// be removed by taking the file out and starting the game again.
+extern "C" void rex_web_mount_mods(rex::Runtime* runtime) {
+  constexpr const char* kModsFolder = "/home/web_user/mods";
+  constexpr const char* kModMount = "\\Device\\LibertyRecomp\\Mods";
+  constexpr size_t kModsMax = 512;  // (the folder's own limit: 256 MB together)
+  // (a path as the guest can name it: the whole path, or the folder's own
+  // prefix, which the game's mounts above the host's game: can produce)
+  struct Prefix {
+    const char* prefix;
+    const char* folder;  // "" = the whole path
+  };
+  constexpr Prefix kPrefixes[] = {{"game:\\", ""},
+                                  {"d:\\", ""},
+                                  {"\\Device\\Harddisk0\\Partition1\\", ""},
+                                  {"common:\\", "common\\"},
+                                  {"xbox360:\\", "xbox360\\"},
+                                  {"platform:\\", "xbox360\\"},
+                                  {"audio:\\", "audio\\"}};
+  if (!runtime || !runtime->file_system()) {
+    return;
+  }
+  // (the server's list, "<size>\t<path>" lines; a page with no server has none)
+  std::string list;
+  if (!gta4web::Request("GET", "/mods/list", &list)) {
+    return;
+  }
+  std::vector<std::string> files;
+  for (size_t at = 0; at < list.size() && files.size() < kModsMax;) {
+    size_t end = list.find('\n', at);
+    if (end == std::string::npos) {
+      end = list.size();
+    }
+    const std::string line = list.substr(at, end - at);
+    at = end + 1;
+    const size_t tab = line.find('\t');
+    if (tab == std::string::npos) {
+      continue;
+    }
+    const std::string file = line.substr(tab + 1);
+    // (a path in the game's folder: nothing that would leave it, or break the URL)
+    if (file.empty() || file.front() == '/' || file.find("..") != std::string::npos ||
+        file.find_first_of("\\:#?%") != std::string::npos) {
+      Log("mods: skipped \"" + file + "\" (use a plain path, as in the game's folder)");
+      continue;
+    }
+    files.push_back(file);
+  }
+  if (files.empty()) {
+    return;
+  }
+
+  // Every mod file, from the folder's URL plus its path in it: one fetch
+  // backend, so one fetching thread for all of them.
+  if (wasmfs_create_directory(kModsFolder, 0777,
+                              wasmfs_create_fetch_backend("/mods/file", kChunkSize)) < 0) {
+    Log("mods: could not mount the mods folder (start the game with play.py)");
+    return;
+  }
+  for (const std::string& file : files) {
+    const std::string full = std::string(kModsFolder) + "/" + file;
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(full).parent_path(), ec);
+    const int fd = open(full.c_str(), O_CREAT | O_RDONLY, 0444);
+    if (fd < 0) {
+      Log("mods: could not prepare " + file);
+    } else {
+      close(fd);
+    }
+  }
+
+  auto device = std::make_unique<rex::filesystem::HostPathDevice>(kModMount, kModsFolder, true);
+  if (!device->Initialize() || !runtime->file_system()->RegisterDevice(std::move(device))) {
+    Log("mods: could not mount the mods folder in the game");
+    return;
+  }
+  for (const std::string& file : files) {
+    std::string path = file;
+    std::replace(path.begin(), path.end(), '/', '\\');
+    const std::string target = std::string(kModMount) + "\\" + path;
+    for (const Prefix& entry : kPrefixes) {
+      const std::string folder(entry.folder);
+      if (folder.empty()) {
+        runtime->file_system()->RegisterSymbolicLink(entry.prefix + path, target);
+      } else if (path.size() > folder.size() && path.compare(0, folder.size(), folder) == 0) {
+        runtime->file_system()->RegisterSymbolicLink(entry.prefix + path.substr(folder.size()), target);
+      }
+    }
+  }
+  Log("mods: " + std::to_string(files.size()) + " file(s) replace the installed game's");
 }

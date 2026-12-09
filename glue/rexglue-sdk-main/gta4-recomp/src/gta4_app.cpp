@@ -48,6 +48,11 @@
 #include <network/community_multiplayer.h>
 #include <network/gta4_voice_audio.h>
 
+#if REX_PLATFORM_WEB
+// [web port] game-files/mods, mounted over the installed game (web/web_startup.cpp)
+extern "C" void rex_web_mount_mods(rex::Runtime* runtime);
+#endif
+
 #if REX_PLATFORM_ANDROID
 #include <android/log.h>
 #include <fcntl.h>
@@ -1152,6 +1157,9 @@ void GTA4App::OnPostSetup() {
   }
   LogEpisodeInstallState(runtime()->marketplace_content_root());
   gta4::button_prompts::PrepareAndMount(*runtime(), game_data_root(), cache_root());
+#if REX_PLATFORM_WEB
+  rex_web_mount_mods(runtime());
+#endif
 
   achievement_service_ = live && live->config().backend == rex::system::xam::LiveBackend::kCommunity
                              ? live->achievement_service()

@@ -126,6 +126,10 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/install/bridge.py":
             self.send_helper(True)
             return
+        if self.path.split("?", 1)[0] == "/check":
+            self.path = "/check.html"
+            super().do_GET()
+            return
         if self.path == "/api/latest":
             self.send_json(newest_release())
             return

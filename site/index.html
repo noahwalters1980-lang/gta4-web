@@ -100,6 +100,10 @@
       <p class="play-status" data-start-anyway hidden>
         Already installed? <a href="http://127.0.0.1:8766/play">Start GTA IV</a>.
       </p>
+      <p class="dl-fine">
+        Not sure this computer can run it? <a href="/check">Check it first</a> — a few seconds,
+        before the download.
+      </p>
       <p class="dl-meta">
         Newest build <strong data-latest>v0.1.9 &middot; 35&nbsp;MB</strong>
         &middot; Windows &amp; macOS &middot; Chrome or Edge
@@ -173,6 +177,10 @@
         <p>
           The download sets up a small helper on your computer and opens this page. The game
           starts by itself. Next time, press <strong>Play GTA IV</strong> here.
+        </p>
+        <p>
+          The first start installs about 6.7&nbsp;GB into the browser. Keep that tab in front and
+          let it finish; later starts take seconds.
         </p>
       </li>
     </ol>
@@ -416,9 +424,10 @@
     <details>
       <summary>Can I check my PC before the long install?</summary>
       <p>
-        Yes. While the launcher is running, open
-        <code>http://localhost:8765/check.html</code>. It reports whether your browser and graphics
-        card can handle the game, before the install starts.
+        Yes. <a href="/check">Check this computer</a> first: it tests the browser, the graphics
+        card and the free space in a few seconds, before you download anything. After the launcher
+        starts, <code>http://localhost:8765/check.html</code> tests the rest, including the shared
+        memory the game needs.
       </p>
     </details>
 
@@ -509,6 +518,10 @@
     var ready = false;
     var tries = 0;
     var launched = false;
+    // (a player who used the download before gets the "Start GTA IV" link at
+    // once; a first visit keeps the big Download button alone)
+    var returning = false;
+    try { returning = window.localStorage.getItem('gta4-used') === '1'; } catch (error) {}
 
     function say(text) {
       if (!status) return;
@@ -541,16 +554,21 @@
     function later() {
       // (right after the download the helper is still starting: keep asking)
       tries += 1;
-      if (tries <= 8) {
-        setTimeout(probe, 3000);
+      // A browser can refuse this page's request to this computer (Chrome's
+      // local network permission). A plain link to the helper still works. A
+      // player who installed already must not download the game again, so the
+      // link shows after a second or two; a first visit sees it only when the
+      // probe gives up, to keep the eye on Download. The probe keeps going and
+      // the buttons turn into Play as soon as the helper answers.
+      var known = returning || window.location.hash === '#play';
+      if (anyway && ((tries >= 3 && known) || tries >= 8)) anyway.hidden = false;
+      if (tries < 8) {
+        setTimeout(probe, tries < 3 ? 1000 : 3000);
         return;
       }
       if (window.location.hash === '#play') {
         say('The helper did not answer. Open the download file again.');
       }
-      // (a browser can block the page's request to this computer: a normal
-      // link to the helper still works, and starts the game when it is there)
-      if (anyway) anyway.hidden = false;
     }
 
     function probe() {
@@ -573,7 +591,12 @@
 
     document.addEventListener('click', function (event) {
       var button = event.target && event.target.closest ? event.target.closest('[data-cta]') : null;
-      if (!button || button.getAttribute('data-mode') !== 'play') return;
+      if (!button) return;
+      if (button.getAttribute('data-mode') !== 'play') {
+        // (remember the download: a later visit offers Start GTA IV at once)
+        try { window.localStorage.setItem('gta4-used', '1'); } catch (error) {}
+        return;
+      }
       event.preventDefault();
       say('Starting GTA IV\u2026 a new tab opens in a few seconds.');
       var tab = window.open(HELPER + '/play', 'gta4_play');

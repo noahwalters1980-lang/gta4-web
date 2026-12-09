@@ -357,6 +357,8 @@ nav a:hover { color: var(--ink); border-bottom-color: var(--accent); }
   margin: 24px 0 0;
 }
 .play-status[hidden] { display: none; }
+.play-status a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+.play-status a:hover { color: var(--accent); }
 @media (max-width: 820px) {
   .helper-chip { display: none; }
   .helper-chip[hidden] { display: none; }
@@ -509,6 +511,8 @@ nav a:hover { color: var(--ink); border-bottom-color: var(--accent); }
   margin: 12px 0 0;
   max-width: 520px;
 }
+.dl-fine a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.dl-fine a:hover { color: #fff; }
 
 /* ── blocks ─────────────────────────────────────────────── */
 .block { padding: 76px 26px; }
