@@ -57,7 +57,9 @@ printf '#!/bin/bash\ncd "$(dirname "$0")" && exec python3 play.py "$@"\n' > "$ST
 printf '#!/bin/bash\ncd "$(dirname "$0")" && exec python3 play.py "$@"\n' > "$STAGE/play.sh"
 # (the private Python the Windows installer puts beside it first: a PC with
 # no Python of its own still plays, and nothing has to be installed by hand)
-printf '@echo off\r\ncd /d "%%~dp0"\r\nset "PY="\r\nif exist "python\\python.exe" set "PY=python\\python.exe"\r\nif not defined PY where py >nul 2>nul && set "PY=py -3"\r\nif not defined PY set "PY=python"\r\n%%PY%% play.py %%*\r\nif errorlevel 1 pause\r\n' \
+# (the label, not "where py && set": a false if keeps the last errorlevel, so
+# that form would overwrite the private Python's path)
+printf '@echo off\r\ncd /d "%%~dp0"\r\nset "PY="\r\nif exist "python\\python.exe" set "PY=python\\python.exe"\r\nif defined PY goto run\r\nwhere py >nul 2>nul\r\nif not errorlevel 1 set "PY=py -3"\r\nif not defined PY set "PY=python"\r\n:run\r\n%%PY%% play.py %%*\r\nif errorlevel 1 pause\r\n' \
   > "$STAGE/Play GTA IV.bat"
 chmod +x "$STAGE/Play GTA IV.command" "$STAGE/play.sh" "$STAGE/play.py"
 # The builder's home folder, which compiled-in source file names carry (log
@@ -85,7 +87,8 @@ PY
 cat > "$STAGE/README.txt" <<EOF
 GTA IV on the Web $VERSION - the Xbox 360 game, recompiled to run in your browser.
 
-1. Install Python 3 (python.org; on Windows tick "Add python.exe to PATH") and Chrome or Edge.
+1. Use Chrome or Edge. Windows needs nothing else: the launcher downloads its own Python.
+   On a Mac, install the Apple developer tools if it asks (xcode-select --install).
 2. Double-click "Play GTA IV" (Mac: right-click > Open the first time). The launcher finds your
    own GTA IV (USA, Xbox 360) .iso and Title Update 8 by itself. The game opens at
    http://localhost:8765/ and installs into the browser the first time (a few minutes).

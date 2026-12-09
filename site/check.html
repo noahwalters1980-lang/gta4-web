@@ -122,7 +122,11 @@
       }).then(finish);
     }
 
-    if (navigator.deviceMemory) add('Memory (as the browser reports it)', 'ok', navigator.deviceMemory + ' GB or more');
+    if (navigator.deviceMemory) {
+      var ram = navigator.deviceMemory;
+      add('Memory (as the browser reports it)', ram >= 8 ? 'ok' : 'warn',
+          ram + ' GB or more' + (ram >= 8 ? '' : ' (the game needs about 8 GB)'));
+    }
     add('Processor threads', navigator.hardwareConcurrency >= 4 ? 'ok' : 'warn',
         String(navigator.hardwareConcurrency || '?'));
 
