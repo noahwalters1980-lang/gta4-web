@@ -75,7 +75,7 @@ elif [ -n "$FOUND_ZIP" ]; then
   # (a 7.8 GB disc barely compresses, so its zip is big too; the launcher unzips it)
   printf 'Disc image:    %s (a zip: the launcher unzips it)\n' "$FOUND_ZIP"
 else
-  printf 'Disc image:    put it in %s\n' "$DEST/game-files"
+  printf 'Disc image:    not found by name yet: keep it in any folder (the launcher searches everywhere)\n'
 fi
 
 FOUND_TU=$(find "$HOME/Downloads" "$HOME/Desktop" "$HOME/Documents" "$HOME/Movies" \
@@ -83,7 +83,7 @@ FOUND_TU=$(find "$HOME/Downloads" "$HOME/Desktop" "$HOME/Documents" "$HOME/Movie
 if [ -n "$FOUND_TU" ]; then
   cp -f "$FOUND_TU" "$DEST/game-files/" && printf 'Title Update:  %s\n' "$FOUND_TU"
 else
-  printf 'Title Update:  put it in %s\n' "$DEST/game-files"
+  printf 'Title Update:  not found by name yet: keep it in any folder\n'
 fi
 if { [ -z "$FOUND_ISO" ] && [ -z "$FOUND_ZIP" ]; } || [ -z "$FOUND_TU" ]; then
   printf '\nIf the game asks for them, put these two files in:\n  %s\n' "$DEST/game-files"

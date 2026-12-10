@@ -73,8 +73,46 @@ def listening(port=GAME_PORT):
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
+WIDE = {"result": None, "busy": False}
+
+
+def look_wide():
+    """The disc and the update anywhere on this computer, with the launcher's
+    own search: every folder, every drive. Can take a minute on a full drive,
+    so it runs in the background, once."""
+    found = (False, False)
+    try:
+        sys.path.insert(0, HERE)
+        import play  # the launcher that came with the game
+        disc, _kind = play.find_source()
+        update = False
+        loose = [path for path in play.search([play.UPDATE_NAME.lower(), "tu_*.bin", "tu_*"])
+                 if not path.lower().endswith((".zip", ".7z", ".rar"))]
+        if loose:
+            update = True
+        else:
+            update = any(play.zip_updates(path) for path in play.search(["*.zip"]))
+        found = (bool(disc), bool(update))
+    except Exception as error:  # noqa: BLE001
+        log(f"the look at the whole computer failed: {error}")
+    WIDE["result"] = found
+    log(f"looked at the whole computer: disc={found[0]} update={found[1]}")
+
+
+def wide_files():
+    """(disc image, title update) anywhere on this computer. The first answer
+    is false while the background look runs."""
+    if WIDE["result"] is not None:
+        return WIDE["result"]
+    if not WIDE["busy"]:
+        WIDE["busy"] = True
+        threading.Thread(target=look_wide, daemon=True).start()
+    return (False, False)
+
+
 def game_files():
-    """(disc image, title update) in game-files: a quick check, no searching."""
+    """(disc image, title update) in game-files: a quick check, then the whole
+    computer when they are elsewhere (the disc never has to be moved)."""
     iso = tu = False
     try:
         for name in os.listdir(FILES):
@@ -91,6 +129,10 @@ def game_files():
                 tu = tu or in_update
     except OSError:
         pass
+    if not (iso and tu):
+        wide_iso, wide_tu = wide_files()
+        iso = iso or wide_iso
+        tu = tu or wide_tu
     return iso, tu
 
 
@@ -99,6 +141,9 @@ def zip_files(path):
     it starts."""
     disc = update = False
     try:
+        # (a zip holding a game disc cannot be small: skip the small ones fast)
+        if os.path.getsize(path) < (6 << 30) // 4:
+            return disc, update
         with zipfile.ZipFile(path) as archive:
             for info in archive.infolist():
                 if info.is_dir():
@@ -154,11 +199,13 @@ def start_game():
         )
     if not disc or not os.path.isfile(disc):
         return (
-            "No GTA IV disc image found.\n\nPut your GTA IV Xbox 360 .iso in this folder:\n"
+            "No GTA IV disc image found on this computer.\n\nThe launcher looked in your "
+            "Downloads, Desktop, Documents and Movies folders, in "
             + FILES
-            + "\n\nor in Downloads, Desktop or Documents: the launcher finds it there. "
-            "Any region works (USA, Europe, Australia, Japan).\n"
-            "A .zip that holds the .iso works too: the launcher unzips it. "
+            + ", and in every folder on every drive it can read.\n\n"
+            "Your GTA IV Xbox 360 disc image can stay in any folder: nothing has to be moved. "
+            "It can be an .iso or .img file, or a .zip that holds one (the launcher unzips it). "
+            "Any region works (USA, Europe, Australia, Japan). It must be the Xbox 360 disc. "
             "A .7z or .rar file needs unzipping first."
         )
     if kind == "zip":

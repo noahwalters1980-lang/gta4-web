@@ -33,9 +33,10 @@ cp "$GTA4_ROOT/LICENSE" "$STAGE/LICENSE.txt"
 cat > "$STAGE/game-files/PUT YOUR GAME FILES HERE.txt" <<'EOF'
 You usually do not need this folder.
 
-Double-click "Play GTA IV" first. The launcher looks for your game files in your
-Downloads, Desktop, Documents, Movies and any mounted drive, and starts the game
-when it finds them.
+Double-click "Play GTA IV" first. The launcher looks for your game files on the
+whole computer, in any folder: your Downloads, Desktop, Documents and Movies,
+the folder Chrome saves downloads to, and every folder on every drive. Nothing
+has to be moved.
 
 Only if it says it cannot find them, put these two files here:
 
@@ -100,13 +101,14 @@ GTA IV on the Web $VERSION - the Xbox 360 game, recompiled to run in your browse
    On Linux or a Steam Deck, start it from Desktop Mode: run "Play GTA IV.sh" (right-click >
    Run, or in a terminal ./Play\\ GTA\\ IV.sh).
 2. Double-click "Play GTA IV" (Mac: right-click > Open the first time). The launcher finds your
-   own GTA IV (Xbox 360, any region) .iso and Title Update 8 by itself, even when the .iso is
-   still inside a .zip: it unzips that into game-files/ (about 8 GB free) and leaves the zip as
-   it is. The game opens at http://localhost:8765/ and installs into the browser the first time
-   (a few minutes).
+   own GTA IV (Xbox 360, any region) .iso and Title Update 8 by itself, in any folder on any
+   drive, even when the .iso is still inside a .zip: it unzips that into game-files/ (about
+   8 GB free) and leaves the zip as it is. The game opens at http://localhost:8765/ and installs
+   into the browser the first time (a few minutes).
 3. Keep the window that opens running while you play; close it to stop.
 
-If it says it cannot find your game files, put them in game-files/ and run it again.
+If it says it cannot find your game files, check that the drive that holds them is connected and
+that a download has finished (a .crdownload file is not ready), then run it again.
 Something went wrong? Open http://localhost:8765/report while the window is open, press Copy
 and send the text. If the window closed, send gta4-log.txt from this folder.
 Mods: put files in game-files/mods/ with the game's own paths (see the note in that folder).

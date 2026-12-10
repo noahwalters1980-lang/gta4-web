@@ -2,8 +2,9 @@
 """Starts GTA IV on the Web from a release folder.
 
 Finds your Xbox 360 disc image and Title Update 8 without any folder work: it
-looks in game-files/, the release folder, your Downloads, Desktop, Documents,
-Movies and any mounted drive. Any region of the disc is accepted (the launcher
+looks on the whole computer, in any folder: your Downloads, Desktop, Documents
+and Movies, the folder Chrome saves downloads to, game-files/, and every folder
+on every drive. Nothing has to be moved. Any region of the disc is accepted (the launcher
 reads its title ID, not its name or size). A disc image that is still inside a
 .zip comes out into game-files/ first, and the zip stays as it is. The disc it
 finds is linked into game-files/ so that the next start needs no search and no
@@ -16,6 +17,7 @@ Usage: play.py [disc image] [title update]      (GTA4_WEB_LAN=1: also on your Wi
 
 import datetime
 import fnmatch
+import json
 import os
 import platform
 import shutil
@@ -52,15 +54,124 @@ XEX_HEAD = 64 * 1024
 DISC_MIN = 6 << 30  # (a game disc is a DVD-9: smaller files are not it)
 ZIP_HEADROOM = 256 << 20  # (free space kept beside a disc image taken out of a zip)
 
-# (a release folder is not where a normal person keeps a disc image: look around)
+# (a release folder is not where a normal person keeps a disc image: look around,
+# on every drive, and in any folder. The disc never has to be moved.)
 HOME = os.path.expanduser("~")
-SKIP = {"node_modules", "appdata", "library", "venv", "site-packages", "windows", "program files",
-        "program files (x86)", "system volume information", "$recycle.bin"}
-SEARCH = [FILES, ROOT]
-SEARCH += [os.path.join(HOME, name) for name in
+SKIP = {"node_modules", "appdata", "library", "venv", "site-packages", "windows", "windows.old",
+        "program files", "program files (x86)", "programdata", "$recycle.bin", "recovery",
+        "system volume information", "$windows.~bt", "$windows.~ws", "perflogs", "config.msi"}
+SEARCH = [(FILES, 8), (ROOT, 4)]
+SEARCH += [(os.path.join(HOME, name), 6) for name in
            ("Downloads", "Desktop", "Documents", "Movies", "OneDrive/Downloads", "OneDrive/Desktop",
             "OneDrive/Documents")]
-SEARCH += ["/Volumes", "/media", "/run/media"]
+SEARCH += [(HOME, 8)]
+SEARCH += [(path, 8) for path in ("/Volumes", "/media", "/run/media", "/mnt")]
+SEARCH_SECONDS = 120  # (one look at the whole computer, once per run)
+SCANNED = None
+
+
+def drives():
+    """Every drive a player can keep a disc image on: fixed and removable.
+    (Windows drive letters; macOS and Linux use the folders above.)"""
+    found = []
+    if os.name != "nt":
+        return found
+    try:
+        import ctypes
+        mask = ctypes.windll.kernel32.GetLogicalDrives()
+        for index, letter in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+            if not mask & (1 << index):
+                continue
+            root = letter + ":\\"
+            if ctypes.windll.kernel32.GetDriveTypeW(root) in (2, 3):  # (removable, fixed)
+                found.append(root)
+    except (AttributeError, OSError, ValueError):
+        found = [letter + ":\\" for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(letter + ":\\")]
+    return found
+
+
+SEARCH += [(drive, 8) for drive in drives()]
+
+
+def chrome_downloads():
+    """The folder Chrome, Edge, Brave or Chromium saves downloads to, from the
+    browser's own settings: a player may have changed it, or picked it on
+    another drive. Empty when no browser says where it saves."""
+    found = []
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local")
+        places = [os.path.join(base, *parts) for parts in (
+            ("Google", "Chrome", "User Data"), ("Microsoft", "Edge", "User Data"),
+            ("BraveSoftware", "Brave-Browser", "User Data"), ("Chromium", "User Data"))]
+    elif sys.platform == "darwin":
+        support = os.path.join(HOME, "Library", "Application Support")
+        places = [os.path.join(support, *parts) for parts in (
+            ("Google", "Chrome"), ("Microsoft Edge"), ("BraveSoftware", "Brave-Browser"), ("Chromium",))]
+    else:
+        config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+        places = [os.path.join(config, *parts) for parts in (
+            ("google-chrome",), ("microsoft-edge",), ("BraveSoftware", "Brave-Browser"), ("chromium",))]
+    for place in places:
+        if not os.path.isdir(place):
+            continue
+        try:
+            profiles = [name for name in os.listdir(place)
+                        if name == "Default" or name.lower().startswith("profile")]
+        except OSError:
+            continue
+        for profile in sorted(profiles):
+            try:
+                with open(os.path.join(place, profile, "Preferences"), encoding="utf-8", errors="replace") as f:
+                    folder = ((json.load(f).get("download") or {}).get("default_directory") or "").strip()
+            except (OSError, ValueError, AttributeError):
+                continue
+            if folder and os.path.isdir(folder) and folder not in found:
+                found.append(folder)
+    return found
+
+
+SEARCH += [(folder, 6) for folder in chrome_downloads()]
+
+
+def scan():
+    """Every file on this computer that could be the disc image, a zip, or the
+    update, from one walk of the folders above. Looked at once per run, and
+    given up after SEARCH_SECONDS: the usual folders come first, then the rest
+    of every drive. Nothing is opened here."""
+    global SCANNED
+    if SCANNED is not None:
+        return SCANNED
+    found, seen = [], set()
+    # (the folders already searched: a drive walk skips them)
+    skip_here = {os.path.abspath(path) for path in (FILES, ROOT, HOME)}
+    end = time.time() + SEARCH_SECONDS
+    for base, depth in SEARCH:
+        base = os.path.abspath(base)
+        if not os.path.isdir(base):
+            continue
+        base_depth = base.rstrip(os.sep).count(os.sep)
+        if base_depth == 0 and base.endswith(os.sep):
+            base_depth = 1  # ("C:\\": its files are one level down)
+        for root, dirs, names in os.walk(base, onerror=lambda _e: None):
+            if time.time() > end:
+                break
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in SKIP
+                       and os.path.abspath(os.path.join(root, d)) not in skip_here]
+            if root.count(os.sep) - base_depth >= depth:
+                dirs[:] = []
+            for name in names:
+                low = name.lower()
+                if not (low.endswith((".iso", ".img", ".zip")) or low.startswith("tu_")):
+                    continue
+                full = os.path.join(root, name)
+                if full in seen:
+                    continue
+                seen.add(full)
+                found.append(full)
+        if time.time() > end:
+            break
+    SCANNED = found
+    return found
 
 
 def stop(message):
@@ -132,22 +243,10 @@ def start_log(rotate=True):
     print(f"{platform.platform()} | Python {platform.python_version()} | {ROOT}")
 
 
-def search(patterns, depth=2):
-    """Every file under the search folders that matches one of the patterns."""
-    found = []
-    for base in SEARCH:
-        if not os.path.isdir(base):
-            continue
-        base_depth = base.rstrip(os.sep).count(os.sep)
-        for root, dirs, names in os.walk(base, onerror=lambda _e: None):
-            if root.count(os.sep) - base_depth >= depth:
-                dirs[:] = []
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in SKIP]
-            for name in names:
-                low = name.lower()
-                if any(fnmatch.fnmatch(low, pattern) for pattern in patterns):
-                    found.append(os.path.join(root, name))
-    return found
+def search(patterns):
+    """Every file on this computer whose name matches one of the patterns."""
+    return [path for path in scan()
+            if any(fnmatch.fnmatch(os.path.basename(path).lower(), pattern) for pattern in patterns)]
 
 
 def inspect(path):
@@ -211,6 +310,9 @@ def zip_discs(path):
     """The disc images inside a zip: (member name, size), best first. Empty
     when the file is not a zip, or holds no disc image."""
     try:
+        # (a zip holding a game disc cannot be small: skip the small ones fast)
+        if os.path.getsize(path) < DISC_MIN // 4:
+            return []
         with zipfile.ZipFile(path) as archive:
             discs = [(info.filename, info.file_size) for info in archive.infolist()
                      if not info.is_dir()
@@ -518,16 +620,17 @@ def main():
         print("Looking for Title Update 8...")
         update = find_update()
     if not disc or not os.path.isfile(disc):
-        stop("No disc image found.\n\n"
-             "Put your GTA IV Xbox 360 .iso in this folder:\n"
+        stop("No disc image found on this computer.\n\n"
+             "The launcher looked in your Downloads, Desktop, Documents and Movies folders, in\n"
              f"  {FILES}\n"
-             "or in Downloads, Desktop or Documents. The launcher finds it there, and links it "
-             "into that folder for you: nothing is copied or moved.\n"
-             "A .zip that holds the .iso works too: the launcher unzips it for you, and the zip "
-             "stays as it is; the zip must hold the .iso itself, not the disc's folder of files.\n"
-             "A .7z or .rar file does not work: unzip it first.\n"
-             "Any region works (USA, Europe, Australia, Japan). It must be the Xbox 360 disc, "
-             "not PC or PS3.")
+             "and in every folder on every drive it can read, and in the folder Chrome saves "
+             "downloads to. This look can miss a file only if it is on a drive that is not "
+             "connected, inside a .7z or .rar, or still downloading (its name ends in "
+             ".crdownload: let it finish first).\n\n"
+             "Your GTA IV Xbox 360 disc image can stay in any folder: nothing has to be moved. "
+             "It can be an .iso or .img file, or a .zip that holds one (the launcher unzips it, "
+             "and the zip stays as it is). Any region works (USA, Europe, Australia, Japan). "
+             "It must be the Xbox 360 disc, not PC or PS3.")
     try:
         disc, kind = ready_disc(disc, kind)
     except Problem as problem:
@@ -540,10 +643,9 @@ def main():
               "Trying it anyway.")
     if not update or not os.path.isfile(update):
         stop("No Title Update 8 found.\n\n"
-             f"Put {UPDATE_NAME} in this folder:\n"
-             f"  {FILES}\n"
-             "or in Downloads, Desktop or Documents, or in a .zip there. "
-             "Then run this again.")
+             f"Keep the file {UPDATE_NAME}\n"
+             "anywhere on this computer, or in a .zip there, then run this again. The launcher "
+             "searches every folder on every drive; the file can stay where it is.")
     disc, note = adopt(disc)
     if note:
         print(note)
