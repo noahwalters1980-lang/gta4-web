@@ -232,16 +232,24 @@ def start_game():
             f"{os.path.basename(disc)} is an Xbox 360 disc, but not GTA IV.\n\n"
             "Use your GTA IV Xbox 360 disc image; any region works."
         )
+    if not update and hasattr(play, "fetch_update"):
+        # (this adds silence of a minute at most, then the page goes on)
+        try:
+            update = play.fetch_update()
+        except Exception as error:  # (the page must always get a result)
+            print(f"Title Update 8 download failed: {error}", flush=True)
     disc, note = play.adopt(disc)
     if note:
         print(note, flush=True)
     if not update or not os.path.isfile(update):
         return (
-            "No Title Update 8 found.\n\nKeep the Title Update 8 file anywhere on this computer, "
-            "or in a .zip there, then try again. Nothing has to be moved.\n\nThe USA disc needs "
+            "No Title Update 8 found.\n\nThe launcher tried to get it from the web and could not. "
+            "Check the internet connection, then press Play again: it does this step alone.\n\n"
+            "Only to do it by hand: the USA disc needs "
             + play.UPDATE_NAME
-            + " (3,715,072 bytes).\n\nWhere to get it, and the steps, are on the site's Help "
-            "page:\n" + SITE + "/#title-update"
+            + " (3,715,072 bytes). The site's Help page shows where it is:\n"
+            + SITE
+            + "/#title-update"
         )
     if os.path.getsize(update) != play.UPDATE_SIZE:
         # (a PAL or Japanese disc has another Title Update 8: let the game judge it)

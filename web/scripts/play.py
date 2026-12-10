@@ -17,6 +17,7 @@ Usage: play.py [disc image] [title update]      (GTA4_WEB_LAN=1: also on your Wi
 
 import datetime
 import fnmatch
+import hashlib
 import json
 import os
 import platform
@@ -27,6 +28,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 import zipfile
 import zlib
@@ -43,6 +46,10 @@ MODS_MAX = 256 << 20  # (serve.py mounts this much; more is left out)
 BAD_EXT = (".asi", ".dll", ".dylib", ".so", ".lua", ".cs", ".vb")  # (PC plugin, not game data)
 PORT = 8765  # (the browser keeps the install per address: keep it the same)
 UPDATE_NAME, UPDATE_SIZE = "TU_1A581VI_000000K000000.0000000000205", 3715072
+# (the free patch Microsoft sent to the USA disc, in a zip that holds all four
+# regions; the MD5 is the one the project's own documentation lists for it)
+UPDATE_URL = "https://download.digiex.net/Consoles/Xbox360/TitleUpdates/GrandTheftAutoIV545407F2_TU8.zip"
+UPDATE_MD5 = "f041b5f6721d7ee578560bac21668826"
 # (the Xbox 360 disc: the volume descriptor's magic, where its game partition
 # starts in the common layouts, and GTA IV's title ID in default.xex - the same
 # in every region, which is what makes any region acceptable)
@@ -360,6 +367,67 @@ def find_update():
     return None
 
 
+def fetch_update():
+    """Gets Title Update 8 from the web when the player does not have it: the
+    zip holds all four regions, and the USA file goes into game-files/. Returns
+    its path, or None when it cannot (no connection, or not the right file)."""
+    target = os.path.join(FILES, UPDATE_NAME)
+    try:
+        if os.path.isfile(target) and os.path.getsize(target) == UPDATE_SIZE:
+            return target
+    except OSError:
+        pass
+    os.makedirs(FILES, exist_ok=True)
+    archive_part = os.path.join(FILES, "TU8.zip.part")
+    out_part = target + ".part"
+    print("Title Update 8 is not on this computer. Getting it now (about 14 MB, once)...")
+    try:
+        with urllib.request.urlopen(UPDATE_URL, timeout=60) as response:
+            total = int(response.headers.get("content-length") or 0)
+            done, step = 0, -1
+            with open(archive_part, "wb") as out:
+                while True:
+                    chunk = response.read(1 << 16)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    if total:
+                        now = done * 10 // total
+                        if now != step:
+                            step = now
+                            print(f"  {min(now * 10, 100)}%")
+        with zipfile.ZipFile(archive_part) as archive:
+            members = [info for info in archive.infolist()
+                       if not info.is_dir()
+                       and base_name(info.filename).upper().startswith("TU_1A581VI")
+                       and info.file_size == UPDATE_SIZE]
+            if not members:
+                print("That zip does not hold the USA Title Update 8. Using no update.")
+                return None
+            member = next((info for info in members
+                           if base_name(info.filename) == UPDATE_NAME), members[0])
+            with archive.open(member) as source, open(out_part, "wb") as out:
+                shutil.copyfileobj(source, out)
+        if os.path.getsize(out_part) != UPDATE_SIZE:
+            print("The Title Update 8 download was incomplete. Trying without it.")
+            return None
+        with open(out_part, "rb") as handle:
+            digest = hashlib.md5(handle.read()).hexdigest()
+        if UPDATE_MD5 and digest != UPDATE_MD5:
+            print(f"The downloaded Title Update 8 is not the expected file (MD5 {digest}).")
+            return None
+        os.replace(out_part, target)
+        print(f"Title Update 8 saved: {target}")
+        return target
+    except (urllib.error.URLError, OSError, zipfile.BadZipFile, zlib.error, ValueError) as error:
+        print(f"Could not get Title Update 8 ({error}). It still works from a file you keep yourself.")
+        return None
+    finally:
+        discard(archive_part)
+        discard(out_part)
+
+
 def find_source():
     """find_disc(), or a disc image still inside a .zip when that is the best
     one ('zip' as its kind: ready_disc() takes it out first)."""
@@ -642,7 +710,7 @@ def main():
         update = sys.argv[2]
     else:
         print("Looking for Title Update 8...")
-        update = find_update()
+        update = find_update() or fetch_update()
     if not disc or not os.path.isfile(disc):
         seen = near_misses()
         what = ("What was looked at, and why it did not work:\n"
@@ -671,11 +739,11 @@ def main():
               "Trying it anyway.")
     if not update or not os.path.isfile(update):
         stop("No Title Update 8 found.\n\n"
-             "Keep the Title Update 8 file anywhere on this computer, or in a .zip there, then "
-             "run this again. Nothing has to be moved.\n\n"
+             "The launcher tried to get it from the web and could not. Check the internet "
+             "connection, then run this again: it does this step alone.\n\n"
              f"The USA disc needs {UPDATE_NAME}\n"
              f"({UPDATE_SIZE:,} bytes). A PAL or Japanese disc uses its own Title Update 8 file.\n\n"
-             "Where to get it, and the steps, are on the site's Help page:\n"
+             "To do it by hand, the steps are on the site's Help page:\n"
              "  https://gta-iv-on-the-web-2rfosg.freebuff.site/#title-update")
     disc, note = adopt(disc)
     if note:
