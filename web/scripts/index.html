@@ -764,7 +764,7 @@
       // (picture: the last picture read back once a second, 0 black to 255
       // white, and how many of those reads were black)
       const mean = (window.Scene3D && Scene3D.pictureMean) ?? -1;
-      const hidden = (window.Scene3D && Scene3D.censored) | 0;
+      const hidden = (window.Scene3D && Scene3D.hidden) | 0;
       box.textContent = `FPS ${Math.round((shown - lastShown) / seconds)}  game ${Math.round((game - lastGame) / seconds)}  ` +
                         `${stats.drawn || 0} draws  kept ${Math.round((kept - lastKept) / seconds)}/s  ` +
                         `picture ${mean}  black hidden ${hidden}`;

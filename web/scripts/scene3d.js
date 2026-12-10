@@ -1016,27 +1016,44 @@ fn dec3n(v: u32) -> vec4<f32> {
                                 usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
       // Two faults made the screen flash black and back:
       //  1. A WebGPU canvas shows a picture only in the display frames it is
-      //     written in. A game frame at 30/s leaves every second display frame
-      //     at 60 Hz with nothing written, and Chrome shows no picture there.
-      //     The last picture is written again in those frames (keepShown).
-      //  2. A frame that lost a pass on the way here is all black, and it was
-      //     shown as it came. A strip across its middle is read back and, when
-      //     it is black while the picture just before it was not, the good one
-      //     is shown again (about a second at most, so a fade the game means to
-      //     show goes on).
+      //     written in. The game's pictures at 14-40 a second leave display
+      //     frames at 60 Hz with nothing written, and Chrome shows no picture
+      //     there. The last picture is written again in those frames
+      //     (keepShown).
+      //  2. A game frame that lost a pass on the way here is all black, and it
+      //     was shown as it came. Now the page draws the picture into one of
+      //     three textures, reads a line across its middle back, and copies it
+      //     to the canvas only when it is not black: a black one is replaced by
+      //     the last good picture (for about a second at most, so a fade the
+      //     game means to show still goes on). That costs one picture of delay
+      //     and stops the flash, because a black picture never shows.
+      this.ring = [0, 1, 2].map(() => device.createTexture({ size: [1280, 720], format: canvasFormat,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC }));
+      this.ringIndex = 0;
       this.goodFrame = device.createTexture({ size: [1280, 720], format: canvasFormat,
                                               usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
+      // (heldFrame is the same texture: the hold path shows the last good one)
+      this.heldFrame = this.goodFrame;
       this.probeBuffer = device.createBuffer({ size: 1280 * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-      let probing = false, probeAt = 0;
-      const probe = () => {
-        if (probing || !this.shown || !this.shownAt) return;
-        if (this.probedShown === this.shown) return;
-        // (every picture: the sooner a black one is seen, the shorter the flash)
-        probing = true;
-        const source = this.shown;
-        this.probedShown = source;
+      let judging = false;
+      this.nextPicture = () => this.ring[this.ringIndex = (this.ringIndex + 1) % this.ring.length];
+      this.showNow = texture => {
+        this.hub = false;
         const encoder = device.createCommandEncoder();
-        encoder.copyTextureToBuffer({ texture: source }, { buffer: this.probeBuffer, bytesPerRow: 5120 },
+        encoder.copyTextureToTexture({ texture }, { texture: canvasContext.getCurrentTexture() }, [1280, 720]);
+        device.queue.submit([encoder.finish()]);
+        this.shown = texture;
+        this.shownAt = performance.now();
+      };
+      this.judgePending = () => {
+        const picture = this.pending;
+        if (!picture || judging) return;
+        // (the hub owns the canvas: its picture must not be replaced by this one)
+        if (this.hub) { this.pending = null; return; }
+        this.pending = null;
+        judging = true;
+        const encoder = device.createCommandEncoder();
+        encoder.copyTextureToBuffer({ texture: picture }, { buffer: this.probeBuffer, bytesPerRow: 5120 },
                                      { width: 1280, height: 1, depthOrArrayLayers: 1 }, { x: 0, y: 360 });
         device.queue.submit([encoder.finish()]);
         this.probeBuffer.mapAsync(GPUMapMode.READ).then(() => {
@@ -1049,39 +1066,37 @@ fn dec3n(v: u32) -> vec4<f32> {
             count++;
           }
           this.probeBuffer.unmap();
-          probing = false;
-          // (the good picture is what was shown again: not a new frame to judge)
-          if (source === this.goodFrame || this.shown !== source) return;
-          const mean = sum / count;
-          const black = dark / count > 0.9 && mean < 8;
+          judging = false;
+          const mean = sum / count, at = performance.now();
           this.pictureMean = Math.round(mean);
-          this.pictureProbes = (this.pictureProbes | 0) + 1;
-          const at = performance.now();
-          if (!black) {
-            this.blackRun = 0;
-            // (kept as the picture to show again in place of a black one)
-            if (this.shown !== this.goodFrame && at - (this.goodAt | 0) > 100) {
-              const save = device.createCommandEncoder();
-              save.copyTextureToTexture({ texture: this.shown }, { texture: this.goodFrame }, [1280, 720]);
-              device.queue.submit([save.finish()]);
-              this.goodAt = at;
+          if (dark / count > 0.9 && mean < 8) {
+            this.blackRun = (this.blackRun | 0) + 1;
+            // (a black picture: the last good one shows instead, unless the
+            // game has been black for about a second - a fade it means to show)
+            if (this.goodAt && at - this.goodAt < 1500 && this.blackRun <= 20) {
+              this.hidden = (this.hidden | 0) + 1;
+              this.showNow(this.goodFrame);
+            } else {
+              this.showNow(picture);
             }
           } else {
-            this.blackRun = (this.blackRun | 0) + 1;
-            if (this.goodAt && at - this.goodAt < 1500 && this.blackRun <= 20) {
-              const show = device.createCommandEncoder();
-              show.copyTextureToTexture({ texture: this.goodFrame }, { texture: canvasContext.getCurrentTexture() }, [1280, 720]);
-              device.queue.submit([show.finish()]);
-              this.shown = this.goodFrame;
-              this.shownAt = performance.now();
-              this.censored = (this.censored | 0) + 1;
-            }
+            this.blackRun = 0;
+            const save = device.createCommandEncoder();
+            save.copyTextureToTexture({ texture: picture }, { texture: this.goodFrame }, [1280, 720]);
+            device.queue.submit([save.finish()]);
+            this.goodAt = at;
+            this.showNow(picture);
           }
-        }).catch(() => { probing = false; });
+        }).catch(() => {
+          // (a readback that failed: show the picture as it came, like before,
+          // rather than freeze on the last one)
+          judging = false;
+          try { this.showNow(picture); } catch (e) { /* (device gone) */ }
+        });
       };
       const keepShown = () => {
         requestAnimationFrame(keepShown);
-        probe();
+        try { this.judgePending(); } catch (e) { /* (the next picture) */ }
         if (!this.shown) return;
         const since = performance.now() - (this.shownAt | 0);
         if (since < 12 || since > 2000) return;
@@ -1281,6 +1296,7 @@ fn dec3n(v: u32) -> vec4<f32> {
     // Replays the frame's events. `textureView(index)` gives the 2D view of
     // texture table entry `index` (0-based), or null.
     render(m, heap, frame, textureView, encoder) {
+      this.hub = false;  // (the game draws again: the canvas is the game's)
       const profStart = performance.now();
       qkDebugOn = qkDebug();
       const eventCount = m.getUint32(frame + 48, true);
@@ -1723,7 +1739,7 @@ fn dec3n(v: u32) -> vec4<f32> {
       const drawn = stats.drawn | 0;
       this.drawEma = this.drawEma ? this.drawEma * 0.9 + drawn * 0.1 : drawn;
       const sparse = this.drawEma > 400 && drawn < this.drawEma * 0.5;
-      const held = (stats.pending > 0 || !front || sparse || window.s3dForceHold) && this.heldFrame &&
+      const held = (stats.pending > 0 || !front || sparse || window.s3dForceHold) && this.goodAt &&
                    (this.heldCount | 0) < (sparse ? 6 : 120) && !shown;
       if (sparse) stats.sparse = (stats.sparse | 0) + 1;
       if (held) {
@@ -1735,7 +1751,10 @@ fn dec3n(v: u32) -> vec4<f32> {
       } else if (front) {
         this.heldCount = 0;
         this.lastFront = front;
-        const p = encoder.beginRenderPass({ colorAttachments: [{ view: canvasContext.getCurrentTexture().createView(),
+        // (drawn into a picture of its own: the readback below judges it before
+        // it shows, so a black one never reaches the screen)
+        const target = this.nextPicture();
+        const p = encoder.beginRenderPass({ colorAttachments: [{ view: target.createView(),
           loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
         this.updateDisplayRamp();
         const ramped = this.rampValid && !shown && !window.s3dNoDisplayGamma;
@@ -1749,11 +1768,9 @@ fn dec3n(v: u32) -> vec4<f32> {
         p.setViewport(0, 0, 1280, 720, 0, 1);
         p.draw(3);
         p.end();
-        this.heldFrame ??= device.createTexture({ size: [1280, 720], format: canvasFormat,
-                                                  usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
-        encoder.copyTextureToTexture({ texture: canvasContext.getCurrentTexture() }, { texture: this.heldFrame }, [1280, 720]);
-        this.shown = this.heldFrame;
-        this.shownAt = performance.now();
+        this.pending = target;
+        // (after the page submits this frame: the readback judges it then)
+        setTimeout(() => { try { this.judgePending(); } catch (e) { /* (the next one) */ } }, 0);
       }
       this.evictUnused();
       // A ring of the last 600 frames for finding flashes: draws skipped (a
@@ -1794,7 +1811,7 @@ fn dec3n(v: u32) -> vec4<f32> {
 
     // (something else wrote the canvas - the hub's overlay on its own: the last
     // picture is not what the display frames should show again any more)
-    forgetShown() { this.shown = null; },
+    forgetShown() { this.shown = null; this.hub = true; },
 
     canvasTexture: () => canvasContext.getCurrentTexture(),
 
@@ -1854,9 +1871,8 @@ fn dec3n(v: u32) -> vec4<f32> {
     // A picture the page drew itself (the 2D compositor's: splash, legal
     // and loading screens) to the canvas, through the display ramp too.
     presentTexture(encoder, texture) {
+      this.hub = false;
       this.updateDisplayRamp();
-      this.heldFrame ??= device.createTexture({ size: [1280, 720], format: canvasFormat,
-                                               usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
       if (!this.rampValid || window.s3dNoDisplayGamma) {
         encoder.copyTextureToTexture({ texture }, { texture: canvasContext.getCurrentTexture() }, [1280, 720]);
       } else {
@@ -1873,6 +1889,7 @@ fn dec3n(v: u32) -> vec4<f32> {
       encoder.copyTextureToTexture({ texture: canvasContext.getCurrentTexture() }, { texture: this.heldFrame }, [1280, 720]);
       this.shown = this.heldFrame;
       this.shownAt = performance.now();
+      this.goodAt = this.shownAt;
     },
 
     // (the display ramp read from the game every 2 s: kept only when it is
