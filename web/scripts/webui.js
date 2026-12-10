@@ -218,6 +218,9 @@ window.WebUi = (() => {
       this.draw(encoder, Scene3D.canvasTexture().createView(), true, transient);
       const shot = Scene3D.captureCanvas(encoder);  // (Scene3D.shotName: a test capture)
       device.queue.submit([encoder.finish()]);
+      // (the canvas is the hub's now: the page must not put the last game
+      // picture back on the display frames after this one)
+      Scene3D.forgetShown?.();
       if (shot) shot();
       device.queue.onSubmittedWorkDone().then(() => transient.forEach(b => b.destroy()));
     },

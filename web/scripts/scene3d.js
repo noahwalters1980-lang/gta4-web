@@ -1014,6 +1014,26 @@ fn dec3n(v: u32) -> vec4<f32> {
       canvasFormat = navigator.gpu.getPreferredCanvasFormat();
       canvasContext.configure({ device, format: canvasFormat, alphaMode: 'opaque',
                                 usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
+      // A WebGPU canvas shows a picture only in the display frames it is
+      // written in. A game frame at 30/s leaves every second display frame at
+      // 60 Hz with nothing written, and Chrome shows no picture there: the
+      // screen flashes black and back. So the last picture (this.heldFrame) is
+      // written again on every display frame the game did not write.
+      const keepShown = () => {
+        requestAnimationFrame(keepShown);
+        if (!this.shown) return;
+        const since = performance.now() - (this.shownAt | 0);
+        if (since < 12 || since > 2000) return;
+        if (typeof Module === 'undefined' || !Module._rex_web_present_count || !Module._rex_web_present_count()) return;
+        try {
+          const encoder = device.createCommandEncoder();
+          encoder.copyTextureToTexture({ texture: this.shown }, { texture: canvasContext.getCurrentTexture() }, [1280, 720]);
+          device.queue.submit([encoder.finish()]);
+          this.shownAt = performance.now();
+          this.kept = (this.kept | 0) + 1;
+        } catch (e) { /* (a device that went away: nothing to draw) */ }
+      };
+      requestAnimationFrame(keepShown);
       samplers = {
         sampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat' }),
         sampler_comparison: device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }),
@@ -1640,6 +1660,8 @@ fn dec3n(v: u32) -> vec4<f32> {
         this.heldCount++;
         stats.held = (stats.held || 0) + 1;
         encoder.copyTextureToTexture({ texture: this.heldFrame }, { texture: canvasContext.getCurrentTexture() }, [1280, 720]);
+        this.shown = this.heldFrame;
+        this.shownAt = performance.now();
       } else if (front) {
         this.heldCount = 0;
         this.lastFront = front;
@@ -1660,6 +1682,8 @@ fn dec3n(v: u32) -> vec4<f32> {
         this.heldFrame ??= device.createTexture({ size: [1280, 720], format: canvasFormat,
                                                   usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
         encoder.copyTextureToTexture({ texture: canvasContext.getCurrentTexture() }, { texture: this.heldFrame }, [1280, 720]);
+        this.shown = this.heldFrame;
+        this.shownAt = performance.now();
       }
       this.evictUnused();
       // A ring of the last 600 frames for finding flashes: draws skipped (a
@@ -1697,6 +1721,10 @@ fn dec3n(v: u32) -> vec4<f32> {
       for (const b of buffers.values()) bytes += b.size;
       stats.live = { buffers: buffers.size, surfaces: surfaces.size, resolved: resolved.size, mb: Math.round(bytes / 1048576) };
     },
+
+    // (something else wrote the canvas - the hub's overlay on its own: the last
+    // picture is not what the display frames should show again any more)
+    forgetShown() { this.shown = null; },
 
     canvasTexture: () => canvasContext.getCurrentTexture(),
 
@@ -1757,18 +1785,24 @@ fn dec3n(v: u32) -> vec4<f32> {
     // and loading screens) to the canvas, through the display ramp too.
     presentTexture(encoder, texture) {
       this.updateDisplayRamp();
+      this.heldFrame ??= device.createTexture({ size: [1280, 720], format: canvasFormat,
+                                               usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
       if (!this.rampValid || window.s3dNoDisplayGamma) {
         encoder.copyTextureToTexture({ texture }, { texture: canvasContext.getCurrentTexture() }, [1280, 720]);
-        return;
+      } else {
+        const p = encoder.beginRenderPass({ colorAttachments: [{ view: canvasContext.getCurrentTexture().createView(),
+          loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+        p.setPipeline(this.presentRamped);
+        p.setBindGroup(0, device.createBindGroup({ layout: this.presentRamped.getBindGroupLayout(0), entries: [
+          { binding: 0, resource: texture.createView() }, { binding: 2, resource: { buffer: this.rampBuffer } }] }));
+        p.setViewport(0, 0, 1280, 720, 0, 1);
+        p.draw(3);
+        p.end();
       }
-      const p = encoder.beginRenderPass({ colorAttachments: [{ view: canvasContext.getCurrentTexture().createView(),
-        loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
-      p.setPipeline(this.presentRamped);
-      p.setBindGroup(0, device.createBindGroup({ layout: this.presentRamped.getBindGroupLayout(0), entries: [
-        { binding: 0, resource: texture.createView() }, { binding: 2, resource: { buffer: this.rampBuffer } }] }));
-      p.setViewport(0, 0, 1280, 720, 0, 1);
-      p.draw(3);
-      p.end();
+      // (this picture is what the display frames after this one show again)
+      encoder.copyTextureToTexture({ texture: canvasContext.getCurrentTexture() }, { texture: this.heldFrame }, [1280, 720]);
+      this.shown = this.heldFrame;
+      this.shownAt = performance.now();
     },
 
     // (the display ramp read from the game every 2 s: kept only when it is

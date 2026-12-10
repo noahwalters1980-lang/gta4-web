@@ -750,7 +750,7 @@
       try { localStorage.setItem('gta4-fps', box.hidden ? '0' : '1'); } catch (err) {}
     }, true);
     addEventListener('keyup', e => { if (e.code === 'F8') { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-    let lastShown = 0, lastGame = 0, lastAt = performance.now();
+    let lastShown = 0, lastGame = 0, lastKept = 0, lastAt = performance.now();
     setInterval(() => {
       if (box.hidden) return;
       const now = performance.now(), seconds = (now - lastAt) / 1000;
@@ -758,9 +758,12 @@
       const shown = log.length ? log[log.length - 1].serial : 0;
       const game = typeof Module !== 'undefined' && Module._rex_web_present_count ? Module._rex_web_present_count() : 0;
       const stats = window.scene3dStats || {};
+      // (kept: display frames the page wrote the last picture again in, so the
+      // canvas is never shown empty between two game frames)
+      const kept = (window.Scene3D && Scene3D.kept) | 0;
       box.textContent = `FPS ${Math.round((shown - lastShown) / seconds)}  game ${Math.round((game - lastGame) / seconds)}  ` +
-                        `${stats.drawn || 0} draws`;
-      lastShown = shown; lastGame = game; lastAt = now;
+                        `${stats.drawn || 0} draws  kept ${Math.round((kept - lastKept) / seconds)}/s`;
+      lastShown = shown; lastGame = game; lastKept = kept; lastAt = now;
     }, 500);
   })();
 </script>
