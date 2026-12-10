@@ -20,6 +20,7 @@ Everything stays on this computer. Nothing is uploaded.
 
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -178,7 +179,10 @@ def start_game():
     """Start the local game server, then let the page open it. Returns an error text or ''."""
     sys.path.insert(0, HERE)
     try:
+        import importlib
         import play  # the launcher that came with the game: same search rules
+        # (a new play.py from an update is used at once, not the copy loaded earlier)
+        play = importlib.reload(play)
     except Exception as error:  # noqa: BLE001
         return f"The launcher is missing from this folder ({error}). Download the game again."
     if not os.path.isfile(BUILD):
@@ -198,15 +202,24 @@ def start_game():
             play.UPDATE_NAME,
         )
     if not disc or not os.path.isfile(disc):
+        seen = []
+        try:
+            seen = play.near_misses()
+        except Exception:  # noqa: BLE001
+            seen = []
         return (
             "No GTA IV disc image found on this computer.\n\nThe launcher looked in your "
             "Downloads, Desktop, Documents and Movies folders, in "
             + FILES
-            + ", and in every folder on every drive it can read.\n\n"
+            + ", in the folder Chrome saves downloads to, and in every folder on every drive "
+            "it can read.\n\n"
             "Your GTA IV Xbox 360 disc image can stay in any folder: nothing has to be moved. "
             "It can be an .iso or .img file, or a .zip that holds one (the launcher unzips it). "
             "Any region works (USA, Europe, Australia, Japan). It must be the Xbox 360 disc. "
-            "A .7z or .rar file needs unzipping first."
+            "A .7z or .rar file needs unzipping first, and a download that is still running "
+            "(its name ends in .crdownload) must finish.\n\n"
+            + ("What was looked at, and why it did not work:\n"
+               + "\n".join("  - " + line for line in seen) if seen else "")
         )
     if kind == "zip":
         # (unzips it into game-files first, where the game can read it)
@@ -224,10 +237,10 @@ def start_game():
         print(note, flush=True)
     if not update or not os.path.isfile(update):
         return (
-            "No Title Update 8 found.\n\nPut "
+            "No Title Update 8 found.\n\nKeep the file "
             + play.UPDATE_NAME
-            + " in this folder:\n"
-            + FILES
+            + " anywhere on this computer, or in a .zip there, then try again. It can stay "
+            "where it is."
         )
     if os.path.getsize(update) != play.UPDATE_SIZE:
         return (
@@ -529,10 +542,54 @@ def remove_autostart():
         return False
 
 
+def stop_old():
+    """Stop a helper that an older install left running: it holds the old code,
+    so it would keep saying that no disc image was found."""
+    if not listening(PORT):
+        return False
+    try:
+        if os.name == "nt":
+            out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if (len(parts) >= 5 and parts[0].upper() == "TCP" and parts[1].endswith(":" + str(PORT))
+                        and parts[3].upper() == "LISTENING"):
+                    subprocess.run(["taskkill", "/F", "/PID", parts[4]], capture_output=True,
+                                   creationflags=0x08000000)  # (no console window)
+        else:
+            pids = []
+            for command in (["lsof", "-ti", f"tcp:{PORT}"], ["ss", "-ltnp"]):
+                try:
+                    out = subprocess.run(command, capture_output=True, text=True).stdout
+                except OSError:
+                    continue
+                if command[0] == "lsof":
+                    pids = out.split()
+                else:
+                    for line in out.splitlines():
+                        if f":{PORT} " in line and "pid=" in line:
+                            pids.append(line.split("pid=")[1].split(",")[0])
+                if pids:
+                    break
+            for pid in pids:
+                try:
+                    os.kill(int(pid), signal.SIGTERM)
+                except (OSError, ValueError):
+                    pass
+    except (OSError, ValueError):
+        pass
+    for _ in range(25):
+        if not listening(PORT):
+            return True
+        time.sleep(0.2)
+    return not listening(PORT)
+
+
 def install():
-    if listening(PORT):
-        log("helper already running")
-    else:
+    if stop_old():
+        log("stopped the older helper")
+        # (the new code must answer, not the copy that was running since last time)
+    if not listening(PORT):
         spawn([SCRIPT])
         for _ in range(25):
             if listening(PORT):

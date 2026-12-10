@@ -495,6 +495,30 @@ def ready_disc(disc, kind):
     return unzip_disc(disc) if kind == "zip" else (disc, kind)
 
 
+def near_misses():
+    """Why no disc was found: the big files that were looked at, and what is
+    wrong with each. The message names them, so a person can act on it."""
+    lines = []
+    for path in scan():
+        low = path.lower()
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            continue
+        if low.endswith((".iso", ".img")):
+            if size < DISC_MIN:
+                lines.append(f"{os.path.basename(path)} is {size_text(size)}: too small for a game disc")
+        elif low.endswith(".zip") and size >= DISC_MIN // 8:
+            if zip_discs(path):
+                continue  # (that one can be used: it is not a near miss)
+            if size < DISC_MIN // 4:
+                lines.append(f"{os.path.basename(path)} ({size_text(size)}) holds no disc image")
+            else:
+                lines.append(f"{os.path.basename(path)} ({size_text(size)}) holds no .iso of "
+                             f"{size_text(DISC_MIN)} or more, or the zip is damaged")
+    return lines[:4]
+
+
 def pick(candidates, size, name=None):
     """The file with the expected name, else the one with the expected size."""
     if name:
@@ -620,8 +644,12 @@ def main():
         print("Looking for Title Update 8...")
         update = find_update()
     if not disc or not os.path.isfile(disc):
+        seen = near_misses()
+        what = ("What was looked at, and why it did not work:\n"
+                + "\n".join("  - " + line for line in seen) + "\n\n") if seen else ""
         stop("No disc image found on this computer.\n\n"
-             "The launcher looked in your Downloads, Desktop, Documents and Movies folders, in\n"
+             + what
+             + "The launcher looked in your Downloads, Desktop, Documents and Movies folders, in\n"
              f"  {FILES}\n"
              "and in every folder on every drive it can read, and in the folder Chrome saves "
              "downloads to. This look can miss a file only if it is on a drive that is not "
