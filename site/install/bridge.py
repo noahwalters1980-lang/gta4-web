@@ -237,16 +237,15 @@ def start_game():
         print(note, flush=True)
     if not update or not os.path.isfile(update):
         return (
-            "No Title Update 8 found.\n\nKeep the file "
+            "No Title Update 8 found.\n\nKeep the Title Update 8 file anywhere on this computer, "
+            "or in a .zip there, then try again. Nothing has to be moved.\n\nThe USA disc needs "
             + play.UPDATE_NAME
-            + " anywhere on this computer, or in a .zip there, then try again. It can stay "
-            "where it is."
+            + " (3,715,072 bytes).\n\nWhere to get it, and the steps, are on the site's Help "
+            "page:\n" + SITE + "/#title-update"
         )
     if os.path.getsize(update) != play.UPDATE_SIZE:
-        return (
-            f"That Title Update is {os.path.getsize(update):,} bytes. Title Update 8 is "
-            f"{play.UPDATE_SIZE:,} bytes.\n\nGet the full file and try again."
-        )
+        # (a PAL or Japanese disc has another Title Update 8: let the game judge it)
+        log(f"title update is {os.path.getsize(update)} bytes, not {play.UPDATE_SIZE}: trying it")
     serve = os.path.join(HERE, "web", "scripts", "serve.py")
     key = os.path.join(HERE, "LibertyRecompLib", "aes_key.bin")
     args = [

@@ -671,9 +671,12 @@ def main():
               "Trying it anyway.")
     if not update or not os.path.isfile(update):
         stop("No Title Update 8 found.\n\n"
-             f"Keep the file {UPDATE_NAME}\n"
-             "anywhere on this computer, or in a .zip there, then run this again. The launcher "
-             "searches every folder on every drive; the file can stay where it is.")
+             "Keep the Title Update 8 file anywhere on this computer, or in a .zip there, then "
+             "run this again. Nothing has to be moved.\n\n"
+             f"The USA disc needs {UPDATE_NAME}\n"
+             f"({UPDATE_SIZE:,} bytes). A PAL or Japanese disc uses its own Title Update 8 file.\n\n"
+             "Where to get it, and the steps, are on the site's Help page:\n"
+             "  https://gta-iv-on-the-web-2rfosg.freebuff.site/#title-update")
     disc, note = adopt(disc)
     if note:
         print(note)
