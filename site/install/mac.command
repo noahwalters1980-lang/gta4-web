@@ -5,7 +5,6 @@
 set -u
 BASE="{{BASE}}"
 DEST="$HOME/Desktop/GTA IV on the Web"
-DISC_SIZE=7835492352
 TU_NAME=TU_1A581VI_000000K000000.0000000000205
 TU_SIZE=3715072
 
@@ -66,10 +65,15 @@ fi
 mkdir -p "$DEST/game-files"
 printf '\nLooking for your GTA IV files...\n'
 FOUND_ISO=$(find "$HOME/Downloads" "$HOME/Desktop" "$HOME/Documents" "$HOME/Movies" \
-  -maxdepth 2 -type f -name '*.iso' -size "${DISC_SIZE}c" 2>/dev/null | head -n 1)
+  -maxdepth 2 -type f -name '*.iso' -size +6000000000c 2>/dev/null | head -n 1)
+FOUND_ZIP=$(find "$HOME/Downloads" "$HOME/Desktop" "$HOME/Documents" "$HOME/Movies" \
+  -maxdepth 2 -type f -name '*.zip' -size +6000000000c 2>/dev/null | head -n 1)
 if [ -n "$FOUND_ISO" ]; then
   # (no copy: the game reads the image where it already is, so no 8 GB duplicate)
   printf 'Disc image:    %s\n' "$FOUND_ISO"
+elif [ -n "$FOUND_ZIP" ]; then
+  # (a 7.8 GB disc barely compresses, so its zip is big too; the launcher unzips it)
+  printf 'Disc image:    %s (a zip: the launcher unzips it)\n' "$FOUND_ZIP"
 else
   printf 'Disc image:    put it in %s\n' "$DEST/game-files"
 fi
@@ -81,7 +85,7 @@ if [ -n "$FOUND_TU" ]; then
 else
   printf 'Title Update:  put it in %s\n' "$DEST/game-files"
 fi
-if [ -z "$FOUND_ISO" ] || [ -z "$FOUND_TU" ]; then
+if { [ -z "$FOUND_ISO" ] && [ -z "$FOUND_ZIP" ]; } || [ -z "$FOUND_TU" ]; then
   printf '\nIf the game asks for them, put these two files in:\n  %s\n' "$DEST/game-files"
 fi
 

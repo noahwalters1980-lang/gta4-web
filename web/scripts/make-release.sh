@@ -41,6 +41,8 @@ Only if it says it cannot find them, put these two files here:
 
   - GTA IV for the Xbox 360, as an .iso, any region
       (for example "Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso", 7,835,492,352 bytes)
+      A .zip that holds the .iso works too: the launcher unzips it into this
+      folder (it needs about 8 GB free here) and leaves the zip as it is.
   - Its Title Update 8: TU_1A581VI_000000K000000.0000000000205 (3,715,072 bytes)
 
 No game files come with this release: they have to be your own.
@@ -52,16 +54,22 @@ game's own. For example common/data/handling.dat changes how the cars drive.
 Use Xbox 360 format files. Script mods and .asi plugins do not work.
 Start the game again after you add or remove a mod; take the file out and the
 game's own file is back.
+
+The current game build does not load this folder yet: the launcher lists what is
+here and says so. The files stay ready for the next build.
 EOF
 printf '#!/bin/bash\ncd "$(dirname "$0")" && exec python3 play.py "$@"\n' > "$STAGE/Play GTA IV.command"
 printf '#!/bin/bash\ncd "$(dirname "$0")" && exec python3 play.py "$@"\n' > "$STAGE/play.sh"
+# (Linux and the Steam Deck, in Desktop Mode: one file to run, like the .bat
+# and the .command. Python 3 is part of both, so the check is only a guard.)
+printf '#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nif ! command -v python3 >/dev/null 2>&1; then\n  printf "Python 3 is needed. Install it (Ubuntu: sudo apt install python3; SteamOS: sudo pacman -S python), then run this again.\\nPress Enter to close.\\n"\n  read -r _\n  exit 1\nfi\nexec python3 play.py "$@"\n' > "$STAGE/Play GTA IV.sh"
 # (the private Python the Windows installer puts beside it first: a PC with
 # no Python of its own still plays, and nothing has to be installed by hand)
 # (the label, not "where py && set": a false if keeps the last errorlevel, so
 # that form would overwrite the private Python's path)
 printf '@echo off\r\ncd /d "%%~dp0"\r\nset "PY="\r\nif exist "python\\python.exe" set "PY=python\\python.exe"\r\nif defined PY goto run\r\nwhere py >nul 2>nul\r\nif not errorlevel 1 set "PY=py -3"\r\nif not defined PY set "PY=python"\r\n:run\r\n%%PY%% play.py %%*\r\nif errorlevel 1 pause\r\n' \
   > "$STAGE/Play GTA IV.bat"
-chmod +x "$STAGE/Play GTA IV.command" "$STAGE/play.sh" "$STAGE/play.py"
+chmod +x "$STAGE/Play GTA IV.command" "$STAGE/Play GTA IV.sh" "$STAGE/play.sh" "$STAGE/play.py"
 # The builder's home folder, which compiled-in source file names carry (log
 # and assert messages in gta4.wasm), out of everything published: replaced by
 # a name of the same length, so no string in the files changes size. Stops
@@ -89,12 +97,18 @@ GTA IV on the Web $VERSION - the Xbox 360 game, recompiled to run in your browse
 
 1. Use Chrome or Edge. Windows needs nothing else: the launcher downloads its own Python.
    On a Mac, install the Apple developer tools if it asks (xcode-select --install).
+   On Linux or a Steam Deck, start it from Desktop Mode: run "Play GTA IV.sh" (right-click >
+   Run, or in a terminal ./Play\\ GTA\\ IV.sh).
 2. Double-click "Play GTA IV" (Mac: right-click > Open the first time). The launcher finds your
-   own GTA IV (Xbox 360, any region) .iso and Title Update 8 by itself. The game opens at
-   http://localhost:8765/ and installs into the browser the first time (a few minutes).
+   own GTA IV (Xbox 360, any region) .iso and Title Update 8 by itself, even when the .iso is
+   still inside a .zip: it unzips that into game-files/ (about 8 GB free) and leaves the zip as
+   it is. The game opens at http://localhost:8765/ and installs into the browser the first time
+   (a few minutes).
 3. Keep the window that opens running while you play; close it to stop.
 
 If it says it cannot find your game files, put them in game-files/ and run it again.
+Something went wrong? Open http://localhost:8765/report while the window is open, press Copy
+and send the text. If the window closed, send gta4-log.txt from this folder.
 Mods: put files in game-files/mods/ with the game's own paths (see the note in that folder).
 
 Keyboard: WASD to move, mouse to look, Enter/Esc in menus. A controller works too.

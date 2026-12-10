@@ -115,8 +115,10 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/start":
             agent = self.headers.get("user-agent", "")
             mac = "Macintosh" in agent or "Mac OS X" in agent
+            # (Linux and the Steam Deck: there is no installer yet, only the zip)
+            linux = "Linux" in agent and "Android" not in agent
             self.send_response(302)
-            self.send_header("location", "/start/mac" if mac else "/start/win")
+            self.send_header("location", "/download" if linux else "/start/mac" if mac else "/start/win")
             self.send_header("content-length", "0")
             self.end_headers()
             return

@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 from xml.sax.saxutils import escape
@@ -80,13 +81,36 @@ def game_files():
             full = os.path.join(FILES, name)
             if not os.path.isfile(full):
                 continue
-            if name.lower().endswith(".iso") and os.path.getsize(full) == 7835492352:
+            if name.lower().endswith((".iso", ".img")) and os.path.getsize(full) >= 6 << 30:
                 iso = True
             elif name.upper().startswith("TU_1A581VI"):
                 tu = True
+            elif name.lower().endswith(".zip"):
+                in_disc, in_update = zip_files(full)
+                iso = iso or in_disc
+                tu = tu or in_update
     except OSError:
         pass
     return iso, tu
+
+
+def zip_files(path):
+    """(disc image, title update) inside a zip? The launcher unzips them when
+    it starts."""
+    disc = update = False
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                name = info.filename.replace("\\", "/").rsplit("/", 1)[-1]
+                if name.lower().endswith((".iso", ".img")) and info.file_size >= 6 << 30:
+                    disc = True
+                elif name.upper().startswith("TU_1A581VI"):
+                    update = True
+    except (zipfile.BadZipFile, OSError, RuntimeError):
+        pass
+    return disc, update
 
 
 def spawn(program):
@@ -115,19 +139,34 @@ def start_game():
     if not os.path.isfile(BUILD):
         return ("The game is not in this folder yet. Download it again from " + SITE + "/#download")
     print("Looking for your GTA IV files...", flush=True)
-    disc, kind = play.find_disc()
-    update = play.pick(
-        play.search([play.UPDATE_NAME.lower(), "tu_*.bin", "tu_*"]),
-        play.UPDATE_SIZE,
-        play.UPDATE_NAME,
-    )
+    # (find_source also looks inside zips; an older play.py has find_disc only)
+    finder = getattr(play, "find_source", play.find_disc)
+    disc, kind = finder()
+    find_update = getattr(play, "find_update", None)
+    if find_update:
+        update = find_update()
+    else:
+        update = play.pick(
+            [path for path in play.search([play.UPDATE_NAME.lower(), "tu_*.bin", "tu_*"])
+             if not path.lower().endswith((".zip", ".7z", ".rar"))],
+            play.UPDATE_SIZE,
+            play.UPDATE_NAME,
+        )
     if not disc or not os.path.isfile(disc):
         return (
             "No GTA IV disc image found.\n\nPut your GTA IV Xbox 360 .iso in this folder:\n"
             + FILES
             + "\n\nor in Downloads, Desktop or Documents: the launcher finds it there. "
-            "Any region works (USA, Europe, Australia, Japan)."
+            "Any region works (USA, Europe, Australia, Japan).\n"
+            "A .zip that holds the .iso works too: the launcher unzips it. "
+            "A .7z or .rar file needs unzipping first."
         )
+    if kind == "zip":
+        # (unzips it into game-files first, where the game can read it)
+        try:
+            disc, kind = play.ready_disc(disc, kind)
+        except play.Problem as problem:
+            return str(problem)
     if kind == "other":
         return (
             f"{os.path.basename(disc)} is an Xbox 360 disc, but not GTA IV.\n\n"
@@ -209,7 +248,8 @@ PAGE = """<!doctype html>
 <h1 id="h">Starting GTA IV&hellip;</h1>
 <p id="p">The game opens here in a few seconds. The first start takes longer.</p>
 <p id="e" hidden></p>
-<p><a href="{site}/#help">If it does not start, read this</a></p>
+<p><a href="{site}/#help">If it does not start, read this</a> &middot;
+<a href="{game}report">Copy a report</a></p>
 <script>
 var tries = 0, box = document.getElementById('e'), head = document.getElementById('h');
 function show(text) {{
@@ -227,8 +267,16 @@ function poll() {{
         return;
       }}
       if (d.phase === 'error') {{ show(d.error || 'Try again.'); return; }}
-      if (++tries < 75) setTimeout(poll, 400);
-      else show('The game is taking too long. Press Play on the site again.');
+      if (++tries < 1200) {{
+        if (tries === 8) {{
+          document.getElementById('p').textContent =
+            'Still starting. If your disc image is still in a .zip, the launcher unzips ' +
+            'it first: this can take a few minutes.';
+        }}
+        setTimeout(poll, 400);
+        return;
+      }}
+      show('The game is taking too long. Press Play on the site again.');
     }})
     .catch(function () {{ show('The helper stopped. Open the game folder and run Play GTA IV there.'); }});
 }}

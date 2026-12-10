@@ -4,15 +4,21 @@
 Finds your Xbox 360 disc image and Title Update 8 without any folder work: it
 looks in game-files/, the release folder, your Downloads, Desktop, Documents,
 Movies and any mounted drive. Any region of the disc is accepted (the launcher
-reads its title ID, not its name or size). The disc it finds is linked into
-game-files/ so that the next start needs no search and no copy. Then it starts
-the local server (serve.py) and opens the game in your browser.
+reads its title ID, not its name or size). A disc image that is still inside a
+.zip comes out into game-files/ first, and the zip stays as it is. The disc it
+finds is linked into game-files/ so that the next start needs no search and no
+copy. Then it starts the local server (serve.py) and opens the game in your
+browser.
 
 Usage: play.py [disc image] [title update]      (GTA4_WEB_LAN=1: also on your Wi-Fi)
+       play.py --mods                           (list the mods, then stop)
 """
 
+import datetime
 import fnmatch
 import os
+import platform
+import shutil
 import socket
 import struct
 import subprocess
@@ -20,12 +26,19 @@ import sys
 import threading
 import time
 import webbrowser
+import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # (the release folder: play.py sits at its top, serve.py in web/scripts)
 ROOT = HERE if os.path.isdir(os.path.join(HERE, "web")) else os.path.abspath(os.path.join(HERE, "..", ".."))
+# (the log the report page reads: in the game folder, where serve.py looks)
+LOG = os.path.join(ROOT, "gta4-log.txt")
+LOG_OLD = os.path.join(ROOT, "gta4-log-old.txt")
 FILES = os.path.join(ROOT, "game-files")
 MODS = os.path.join(FILES, "mods")  # (mod files, same paths as in the installed game)
+MODS_MAX = 256 << 20  # (serve.py mounts this much; more is left out)
+BAD_EXT = (".asi", ".dll", ".dylib", ".so", ".lua", ".cs", ".vb")  # (PC plugin, not game data)
 PORT = 8765  # (the browser keeps the install per address: keep it the same)
 UPDATE_NAME, UPDATE_SIZE = "TU_1A581VI_000000K000000.0000000000205", 3715072
 # (the Xbox 360 disc: the volume descriptor's magic, where its game partition
@@ -36,6 +49,8 @@ DISC_MAGIC = b"MICROSOFT*XBOX*MEDIA"
 PARTITIONS = (0xFD90000, 0x2080000, 0x18300000, 0)
 TITLE_IDS = (bytes.fromhex("F2075454"), bytes.fromhex("545407F2"))  # 0x545407F2
 XEX_HEAD = 64 * 1024
+DISC_MIN = 6 << 30  # (a game disc is a DVD-9: smaller files are not it)
+ZIP_HEADROOM = 256 << 20  # (free space kept beside a disc image taken out of a zip)
 
 # (a release folder is not where a normal person keeps a disc image: look around)
 HOME = os.path.expanduser("~")
@@ -51,7 +66,70 @@ SEARCH += ["/Volumes", "/media", "/run/media"]
 def stop(message):
     # (the Windows launcher waits for a key after an error; Terminal stays open)
     print("\n" + message + "\n")
+    if os.path.isfile(LOG):
+        print(f"This text is also in {LOG} - send that file when you ask for help.\n")
     sys.exit(1)
+
+
+class Problem(Exception):
+    """Something the launcher cannot do, with a message a person can act on."""
+
+
+def size_text(size):
+    """'7.8 GB', or '4 MB' under a gigabyte, for a message about space."""
+    return f"{size / 1e9:.1f} GB" if size >= 1e9 else f"{size / 1e6:.0f} MB"
+
+
+def base_name(member):
+    """The file name from a zip member (some zips use backslashes)."""
+    return member.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def safe_name(member):
+    """A file name that Windows, macOS and Linux all accept."""
+    name = "".join(c for c in base_name(member) if c.isprintable() and c not in '<>:"/\\|?*').strip()
+    return name or "gta4-disc.iso"
+
+
+def discard(path):
+    """Removes a part-made file: it is ours, so nothing of the player's is lost."""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+class Log:
+    """Everything the launcher prints, also in gta4-log.txt: the report page
+    (http://localhost:8765/report) reads it, and a person can send it."""
+
+    def __init__(self, stream, file):
+        self.stream, self.file = stream, file
+
+    def write(self, text):
+        self.stream.write(text)
+        self.file.write(text)
+        return len(text)
+
+    def flush(self):
+        self.stream.flush()
+        self.file.flush()
+
+
+def start_log(rotate=True):
+    """Starts gta4-log.txt: this run, with the last run kept as gta4-log-old.txt.
+    A run that finds the game already up adds to it instead: the server that is
+    running keeps its own report."""
+    try:
+        if rotate and os.path.isfile(LOG):
+            os.replace(LOG, LOG_OLD)
+        # (line buffered: if the run is killed, the log still holds the lines)
+        file = open(LOG, "w" if rotate else "a", encoding="utf-8", errors="replace", buffering=1)
+    except OSError:
+        return
+    sys.stdout = Log(sys.stdout, file)
+    print(f"GTA IV on the Web - {datetime.datetime.now():%Y-%m-%d %H:%M:%S}")
+    print(f"{platform.platform()} | Python {platform.python_version()} | {ROOT}")
 
 
 def search(patterns, depth=2):
@@ -119,13 +197,88 @@ def find_disc():
             size = os.path.getsize(path)
         except OSError:
             continue
-        if size < 6 * (1 << 30):  # (a game disc is a DVD-9: smaller files are not it)
+        if size < DISC_MIN:  # (a game disc is a DVD-9: smaller files are not it)
             continue
         kind = inspect(path)
         inside = os.path.abspath(path).startswith(FILES + os.sep)
         rank = (kind == "gta4", inside, size)
         if best is None or rank > best[0]:
             best = (rank, path, kind)
+    return (best[1], best[2]) if best else (None, "unknown")
+
+
+def zip_discs(path):
+    """The disc images inside a zip: (member name, size), best first. Empty
+    when the file is not a zip, or holds no disc image."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            discs = [(info.filename, info.file_size) for info in archive.infolist()
+                     if not info.is_dir()
+                     and base_name(info.filename).lower().endswith((".iso", ".img"))
+                     and info.file_size >= DISC_MIN]
+    except (zipfile.BadZipFile, OSError, EOFError, RuntimeError):
+        return []
+    # ("gta" in the name first, then the biggest: the other zips are other games)
+    return sorted(discs, key=lambda disc: ("gta" in disc[0].lower(), disc[1]), reverse=True)
+
+
+def zip_updates(path):
+    """Title Update 8 inside a zip: (member name, size), or None."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            found = [(info.filename, info.file_size) for info in archive.infolist()
+                     if not info.is_dir()
+                     and (base_name(info.filename).upper().startswith("TU_")
+                          or info.file_size == UPDATE_SIZE)]
+    except (zipfile.BadZipFile, OSError, EOFError, RuntimeError):
+        return None
+    if not found:
+        return None
+    found.sort(key=lambda member: (member[1] == UPDATE_SIZE, member[1]), reverse=True)
+    return found[0]
+
+
+def find_update():
+    """Title Update 8 on this computer, from a file or from inside a zip."""
+    # (a zip called TU_8.zip is not the update: the update is the file inside it)
+    loose = [path for path in search([UPDATE_NAME.lower(), "tu_*.bin", "tu_*"])
+             if not path.lower().endswith((".zip", ".7z", ".rar"))]
+    found = pick(loose, UPDATE_SIZE, UPDATE_NAME)
+    if found:
+        return found
+    for path in search(["*.zip"]):
+        member = zip_updates(path)
+        if not member:
+            continue
+        print(f"Found Title Update 8 in a zip: {os.path.basename(path)}")
+        try:
+            return unpack(path, member[0], member[1])
+        except Problem as problem:
+            print(f"Could not unzip it: {problem}")
+    return None
+
+
+def find_source():
+    """find_disc(), or a disc image still inside a .zip when that is the best
+    one ('zip' as its kind: ready_disc() takes it out first)."""
+    disc, kind = find_disc()
+    best = None
+    if disc:
+        try:
+            size = os.path.getsize(disc)
+        except OSError:
+            size = 0
+        best = ((4 if kind == "gta4" else 1 if kind == "other" else 2, size), disc, kind)
+    for path in search(["*.zip"]):
+        discs = zip_discs(path)
+        if not discs:
+            continue
+        member, size = discs[0]
+        # (a zip with "gta" in its name is most likely the game; a known disc
+        # image still wins over a zip, and a zip wins over another Xbox 360 disc)
+        rank = (3 if "gta" in (member + path).lower() else 2, size)
+        if best is None or rank > best[0]:
+            best = (rank, path, "zip")
     return (best[1], best[2]) if best else (None, "unknown")
 
 
@@ -152,6 +305,94 @@ def adopt(path):
         return path, f"Using it where it is: {path}"
 
 
+def unpack(zip_path, member, size):
+    """Writes one file out of a zip into game-files/ and returns its path. The
+    zip is left as it is. Raises Problem when it cannot."""
+    target = os.path.join(FILES, safe_name(member))
+    try:
+        if os.path.isfile(target) and os.path.getsize(target) == size:
+            print(f"Already unzipped: {target}")
+            return target
+    except OSError:
+        pass
+    os.makedirs(FILES, exist_ok=True)
+    try:
+        free = shutil.disk_usage(FILES).free
+    except OSError:
+        free = size + ZIP_HEADROOM
+    if free < size + ZIP_HEADROOM:
+        raise Problem(f"Not enough free space to unzip {base_name(member)}.\n\n"
+                      f"It needs about {size_text(size)} free in:\n  {FILES}\n"
+                      f"Free there now: {size_text(free)}.\n\n"
+                      "Empty the Recycle Bin or the Trash, or move the game folder to a drive with "
+                      "more space, then run this again. Your zip stays as it is.")
+    part = target + ".part"
+    print(f"Unzipping {base_name(member)} ({size_text(size)}) into game-files. The zip stays as it is.")
+    done = last = 0
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            info = archive.getinfo(member)
+            if info.flag_bits & 0x1:
+                raise Problem("That zip has a password. Unzip it yourself, then run this again.")
+            with archive.open(info) as source, open(part, "wb") as out:
+                while True:
+                    chunk = source.read(1 << 20)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    step = done * 10 // max(size, 1)
+                    if step != last:
+                        last = step
+                        print(f"  {min(step * 10, 100)}%")
+        written = os.path.getsize(part)
+        if written != size:
+            raise Problem(f"The zip holds a {base_name(member)} of {written:,} bytes, not "
+                          f"{size:,}. Unzip it with 7-Zip and use the .iso it gives.")
+        os.replace(part, target)
+    except Problem:
+        discard(part)
+        raise
+    except (zipfile.BadZipFile, zlib.error, KeyError) as error:
+        discard(part)
+        raise Problem(f"The zip is damaged: {error}.\n\nDownload it again, then run this again.") from error
+    except RuntimeError as error:  # (a password, or a method this Python cannot read)
+        discard(part)
+        raise Problem(f"The zip cannot be read: {error}.\n\nUnzip it with 7-Zip, then run this again.") from error
+    except OSError as error:
+        discard(part)
+        raise Problem(f"Could not unzip {base_name(member)}: {error}.\n\n"
+                      "Free some space or move the game folder to another drive, then run this "
+                      "again.") from error
+    print(f"Unzipped: {target}")
+    print("You can keep the zip, or delete it: the game uses the file above.")
+    return target
+
+
+def unzip_disc(zip_path):
+    """(disc image, its kind): takes the disc image out of a zip into
+    game-files/, where the game can read it."""
+    discs = zip_discs(zip_path)
+    if not discs:
+        raise Problem(f"{os.path.basename(zip_path)} does not hold an Xbox 360 disc image.\n\n"
+                      "A zip that works holds the GTA IV .iso file itself (about 7.3 GB), not a "
+                      "folder of files taken out of the disc.")
+    member, size = discs[0]
+    print(f"Found the disc image in a zip: {os.path.basename(zip_path)}")
+    target = unpack(zip_path, member, size)
+    kind = inspect(target)
+    if kind == "other":
+        raise Problem(f"{base_name(member)} is an Xbox 360 disc, but not GTA IV.\n\n"
+                      f"It came out of {os.path.basename(zip_path)} and is here now:\n  {target}\n"
+                      "Use your GTA IV Xbox 360 disc image; any region works.")
+    return target, kind
+
+
+def ready_disc(disc, kind):
+    """(disc image, kind): one that is still inside a zip comes out first."""
+    return unzip_disc(disc) if kind == "zip" else (disc, kind)
+
+
 def pick(candidates, size, name=None):
     """The file with the expected name, else the one with the expected size."""
     if name:
@@ -167,29 +408,130 @@ def pick(candidates, size, name=None):
     return candidates[0] if candidates else None
 
 
+def mod_files():
+    """The mods: (path relative to the folder, size). The folder's own notes
+    are not mods."""
+    found = []
+    for base, dirs, names in os.walk(MODS, onerror=lambda _e: None):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(names):
+            if name.startswith("."):
+                continue
+            if name.upper().startswith("PUT YOUR") and name.lower().endswith(".txt"):
+                continue
+            full = os.path.join(base, name)
+            try:
+                found.append((os.path.relpath(full, MODS).replace(os.sep, "/"), os.path.getsize(full)))
+            except OSError:
+                continue
+    return found
+
+
+def mods_summary():
+    """(files, bytes, problems): what the game will use, and what cannot work."""
+    files = mod_files()
+    total = sum(size for _name, size in files)
+    problems = []
+    bad = [name for name, _size in files if name.lower().endswith(BAD_EXT)]
+    if bad:
+        problems.append(f"{len(bad)} file(s) cannot work in a browser (scripts and .asi plugins): "
+                        + ", ".join(bad[:3]))
+    if total > MODS_MAX:
+        problems.append(f"the mods add up to {total / 1e6:.0f} MB, but only {MODS_MAX >> 20} MB is "
+                        "loaded: take some out")
+    return files, total, problems
+
+
+def build_has_mods():
+    """Does this install's game build read the mods folder? The mount is
+    recent: older builds start without it, and the folder is ignored."""
+    build = os.path.join(ROOT, "web", "build", "link")
+    for name in ("gta4.wasm", "gta4.js"):
+        try:
+            with open(os.path.join(build, name), "rb") as f:
+                if b"/mods/list" in f.read():
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def mods_size(total):
+    """'4.2 MB' or '820 KB', for the mods line."""
+    return f"{total / 1e6:.1f} MB" if total >= 1e6 else f"{total / 1024:.0f} KB"
+
+
+def mods_count(n):
+    return f"{n} file" if n == 1 else f"{n} files"
+
+
+def show_mods():
+    """play.py --mods: everything the game will use, then stop."""
+    files, total, problems = mods_summary()
+    print(f"Mods in {MODS}:")
+    if not files:
+        print("  none")
+        print("\nPut mod files here with the paths they have in the game, for example")
+        print("  common/data/handling.dat")
+        return
+    for name, size in files:
+        print(f"  {size:>12,}  {name}")
+    print(f"\n{mods_count(len(files))}, {mods_size(total)}")
+    if not build_has_mods():
+        print("\nNote: this build does not load mods yet. The folder stays ready for the next one.")
+        return
+    for problem in problems:
+        print("\nWarning: " + problem)
+    print("\nStart the game again after you add or remove a mod.")
+
+
+def port_open():
+    """Is the game's server already running on this computer?"""
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", PORT)) == 0
+
+
 def main():
     sys.stdout.reconfigure(line_buffering=True)
+    if "--mods" in sys.argv[1:]:
+        show_mods()
+        return
+    already = port_open()
+    start_log(rotate=not already)
     lan = os.environ.get("GTA4_WEB_LAN") == "1"
     if sys.version_info < (3, 8):
         stop("Python 3.8 or newer is needed (python.org).")
     if len(sys.argv) > 1:
-        disc, kind = sys.argv[1], inspect(sys.argv[1])
+        disc = sys.argv[1]
+        if disc.lower().endswith((".7z", ".rar")):
+            stop("That is a .7z or .rar file. Unzip it with 7-Zip first (right-click it, then "
+                 "Extract Here), then run Play GTA IV again.\n\n"
+                 "This launcher takes an .iso, or a .zip that holds it, as it is.")
+        kind = "zip" if disc.lower().endswith(".zip") else inspect(disc)
     else:
         print("Looking for your GTA IV disc image...")
-        disc, kind = find_disc()
+        disc, kind = find_source()
     if len(sys.argv) > 2:
         update = sys.argv[2]
     else:
         print("Looking for Title Update 8...")
-        update = pick(search([UPDATE_NAME.lower(), "tu_*.bin", "tu_*"]), UPDATE_SIZE, UPDATE_NAME)
+        update = find_update()
     if not disc or not os.path.isfile(disc):
         stop("No disc image found.\n\n"
              "Put your GTA IV Xbox 360 .iso in this folder:\n"
              f"  {FILES}\n"
              "or in Downloads, Desktop or Documents. The launcher finds it there, and links it "
              "into that folder for you: nothing is copied or moved.\n"
+             "A .zip that holds the .iso works too: the launcher unzips it for you, and the zip "
+             "stays as it is; the zip must hold the .iso itself, not the disc's folder of files.\n"
+             "A .7z or .rar file does not work: unzip it first.\n"
              "Any region works (USA, Europe, Australia, Japan). It must be the Xbox 360 disc, "
              "not PC or PS3.")
+    try:
+        disc, kind = ready_disc(disc, kind)
+    except Problem as problem:
+        stop(str(problem))
     if kind == "other":
         stop(f"{os.path.basename(disc)} is an Xbox 360 disc, but not GTA IV.\n\n"
              "Use your GTA IV Xbox 360 disc image; any region works.")
@@ -200,18 +542,18 @@ def main():
         stop("No Title Update 8 found.\n\n"
              f"Put {UPDATE_NAME} in this folder:\n"
              f"  {FILES}\n"
-             "and run this again.")
+             "or in Downloads, Desktop or Documents, or in a .zip there. "
+             "Then run this again.")
     disc, note = adopt(disc)
     if note:
         print(note)
     if os.path.getsize(update) != UPDATE_SIZE:
         print(f"Warning: {os.path.basename(update)} is {os.path.getsize(update):,} bytes; Title Update 8 is "
               f"{UPDATE_SIZE:,}.")
-    with socket.socket() as s:
-        if s.connect_ex(("127.0.0.1", PORT)) == 0:
-            print(f"Already running: opening http://localhost:{PORT}/")
-            webbrowser.open(f"http://localhost:{PORT}/")
-            return
+    if port_open():
+        print(f"Already running: opening http://localhost:{PORT}/")
+        webbrowser.open(f"http://localhost:{PORT}/")
+        return
     serve = os.path.join(ROOT, "web", "scripts", "serve.py")
     site = os.path.join(ROOT, "web", "build", "link")
     if not os.path.isfile(os.path.join(site, "gta4.wasm")):
@@ -221,14 +563,34 @@ def main():
     key = os.path.join(ROOT, "LibertyRecompLib", "aes_key.bin")
     # (made here so the folder is easy to find; the server lists what is in it)
     os.makedirs(MODS, exist_ok=True)
-    print(f"\nDisc:          {disc}\nTitle Update:  {update}\nMods:          {MODS}\n")
+    files, total, problems = mods_summary()
+    supported = build_has_mods()
+    mods = f"{mods_count(len(files))}, {mods_size(total)}" if files else "none"
+    if files and not supported:
+        mods += " (this build does not load mods yet)"
+    print(f"\nDisc:          {disc}\nTitle Update:  {update}\nMods:          {mods} (in {MODS})\n")
+    if supported:
+        for problem in problems:
+            print("Warning: " + problem)
     if lan:
         print("Wi-Fi mode: the server prints the addresses to open below.")
     else:
         print(f"GTA IV is at http://localhost:{PORT}/ - open it in Chrome or Edge.")
+        print(f"Something wrong? Open http://localhost:{PORT}/report and press Copy.")
     print("The first start installs the game into the browser (a few minutes). Keep this window open while you "
           "play; close it to stop.\n")
     server = subprocess.Popen([sys.executable, "-I", serve, site, disc, update, key, str(PORT)])
+
+    # (two double-clicks at once: the second server finds the port taken and
+    # stops. Its window should say the game is already running, not a traceback.)
+    for _ in range(30):
+        if port_open() or server.poll() is not None:
+            break
+        time.sleep(0.1)
+    if server.poll() is not None and port_open():
+        print(f"Already running: opening http://localhost:{PORT}/")
+        webbrowser.open(f"http://localhost:{PORT}/")
+        return
 
     def open_page():
         for _ in range(50):

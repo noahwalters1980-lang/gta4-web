@@ -1,5 +1,10 @@
 # Mods in GTA IV on the Web
 
+> **Not in the current release.** The web build published so far has no mods mount: the
+> files are ready in `game-files/mods`, and the launcher lists them, but the game ignores
+> them. Everything below is how it works once the game code is built with
+> `rex_web_mount_mods`.
+
 ## What works
 
 A mod here is a **file that replaces a game file**. Put it in `game-files/mods`

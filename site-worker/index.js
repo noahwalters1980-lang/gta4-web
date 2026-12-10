@@ -166,6 +166,9 @@ export default {
       const platform = (request.headers.get("sec-ch-ua-platform") || "").toLowerCase();
       const agent = request.headers.get("user-agent") || "";
       const mac = platform.includes("mac") || (!platform && /Macintosh|Mac OS X/i.test(agent));
+      const linux = platform.includes("linux") || (!platform && /Linux/i.test(agent) && !/Android/i.test(agent));
+      // (Linux and the Steam Deck have no installer yet: the zip has the launcher)
+      if (linux) return Response.redirect(new URL("/download", url).toString(), 302);
       return Response.redirect(new URL(mac ? "/start/mac" : "/start/win", url).toString(), 302);
     }
 

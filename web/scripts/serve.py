@@ -20,14 +20,18 @@ upload route is off then.
 Usage: serve.py <site dir> <iso path> <title update path> <rpf key path> [port]
 """
 
+import datetime
 import gzip
+import html
 import http.server
 import os
+import platform
 import re
 import hashlib
 import shutil
 import socket
 import ssl
+import string
 import subprocess
 import sys
 import threading
@@ -55,23 +59,29 @@ MODS_MAX = 256 << 20  # (all of them together)
 
 
 def mod_files():
-    """Every file in the mods folder: "<size>\t<path>" lines, relative to it."""
-    found, total = [], 0
+    """Every file in the mods folder: "<size>\t<path>" lines, relative to it.
+    The folder's own note is not a mod, and the order is by path, so the same
+    files are left out when they pass the size cap on every start."""
+    found = []
     for base, dirs, names in os.walk(MODS, onerror=lambda _e: None):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for name in sorted(names):
             if name.startswith("."):
                 continue
+            if name.upper().startswith("PUT YOUR") and name.lower().endswith(".txt"):
+                continue
             full = os.path.join(base, name)
             try:
-                size = os.path.getsize(full)
+                found.append((os.path.relpath(full, MODS).replace(os.sep, "/"), os.path.getsize(full)))
             except OSError:
                 continue
-            if total + size > MODS_MAX:
-                break
-            total += size
-            found.append(f"{size}\t{os.path.relpath(full, MODS).replace(os.sep, '/')}")
-    return "\n".join(found) + ("\n" if found else "")
+    lines, total = [], 0
+    for name, size in sorted(found):
+        if total + size > MODS_MAX:
+            continue
+        total += size
+        lines.append(f"{size}\t{name}")
+    return "\n".join(lines) + ("\n" if lines else "")
 for folder in HOST.values():
     os.makedirs(folder, exist_ok=True)
 
@@ -94,6 +104,106 @@ def listing(name):
             if os.path.isfile(full):
                 lines.append(f"{os.path.getsize(full)}\t{os.path.relpath(full, root)}")
     return "\n".join(lines) + "\n"
+
+
+# The report page: what this computer and this run look like, as text to copy
+# into a bug report. Built here, on this computer: nothing is sent anywhere.
+REPORT_PAGE = string.Template("""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTA IV on the Web - report</title>
+<style>
+body{font:15px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#12120f;color:#e9e5da;margin:0 auto;padding:24px;max-width:900px}
+h1{font:600 17px/1.3 system-ui,sans-serif;letter-spacing:.05em;text-transform:uppercase;margin:0 0 6px}
+p{font:14px/1.5 system-ui,sans-serif;color:#b9b3a5;margin:0 0 16px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1d1c18;border:1px solid #3a3830;padding:14px;margin:0 0 16px}
+button{font:600 14px system-ui,sans-serif;background:#e8b53a;color:#111;border:0;padding:10px 20px;cursor:pointer}
+</style></head><body>
+<h1>Report</h1>
+<p>Press Copy, then paste this text where you report the problem. Nothing is sent anywhere by itself.</p>
+<pre id="all">$text</pre>
+<button id="copy">Copy</button>
+<script>
+(function () {
+  var pre = document.getElementById('all');
+  var info = [];
+  info.push('Browser: ' + navigator.userAgent);
+  info.push('Cores: ' + (navigator.hardwareConcurrency || '?') + ', memory: ' + (navigator.deviceMemory || '?') + ' GB');
+  info.push('Screen: ' + screen.width + 'x' + screen.height + ' at ' + (window.devicePixelRatio || 1) + 'x');
+  info.push('WebGPU: ' + (navigator.gpu ? 'yes' : 'no'));
+  pre.textContent += '\n' + info.join('\n');
+  if (navigator.gpu) {
+    navigator.gpu.requestAdapter().then(function (a) {
+      if (!a) { return; }
+      var i = a.info || {};
+      var name = [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(' ');
+      if (name) { pre.textContent += '\nGPU: ' + name; }
+    }).catch(function () {});
+  }
+  var b = document.getElementById('copy');
+  b.onclick = function () {
+    navigator.clipboard.writeText(pre.textContent).then(function () {
+      b.textContent = 'Copied';
+      setTimeout(function () { b.textContent = 'Copy'; }, 1500);
+    });
+  };
+})();
+</script></body></html>
+""")
+
+
+def note_start():
+    """A line in the log, so the report has something from every start path
+    (the launcher writes its own log; the site's helper starts this directly)."""
+    try:
+        with open(os.path.join(ROOT, "gta4-log.txt"), "a", encoding="utf-8") as f:
+            f.write(f"--- {datetime.datetime.now():%Y-%m-%d %H:%M:%S} server started | "
+                    f"disc {ISO} | update {TU8}\n")
+    except OSError:
+        pass
+
+
+def tail(path, lines=40, limit=12000):
+    """The last lines of a text file, for the report."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - limit))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return "(no launcher log: start the game with Play GTA IV)"
+    return "\n".join(text.splitlines()[-lines:])
+
+
+def report_page():
+    def where(path):
+        try:
+            return f"{path} ({os.path.getsize(path):,} bytes)"
+        except OSError:
+            return f"not found: {path}"
+
+    mods = mod_files().splitlines()
+    mod_bytes = sum(int(line.split("\t", 1)[0]) for line in mods if "\t" in line)
+    try:
+        free = f"{shutil.disk_usage(FILES).free / 1e9:.1f} GB"
+    except OSError:
+        free = "?"
+    text = "\n".join([
+        f"Time:      {datetime.datetime.now():%Y-%m-%d %H:%M:%S}",
+        f"System:    {platform.platform()} | Python {platform.python_version()}",
+        f"Launcher:  {ROOT}",
+        f"Disc:      {where(ISO)}",
+        f"Update:    {where(TU8)}",
+        f"Mods:      {len(mods)} file{'s' if len(mods) != 1 else ''}, {mod_bytes / 1e6:.1f} MB",
+        f"Free disk: {free}",
+        f"Server:    http://127.0.0.1:{PORT}/",
+        "",
+        "Launcher log (last lines):",
+        tail(os.path.join(ROOT, "gta4-log.txt")),
+        "",
+    ])
+    return REPORT_PAGE.safe_substitute(text=html.escape(text))
 
 
 TYPES = {".wasm": "application/wasm", ".js": "text/javascript", ".html": "text/html"}
@@ -220,15 +330,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 remaining -= len(chunk)
 
-    def text(self, body):
+    def text(self, body, ctype="text/plain; charset=utf-8"):
         data = body.encode()
         self.send_response(200)
-        self.common_headers("text/plain; charset=utf-8", len(data))
+        self.common_headers(ctype, len(data))
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
         path = urllib.parse.unquote(self.path.split("?", 1)[0])
+        if path == "/report":
+            # (paths and hardware of this computer: on this computer only)
+            if LAN:
+                self.send_error(403)
+                return
+            try:
+                self.text(report_page(), "text/html; charset=utf-8")
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         if path == "/host/info":
             return self.text(f"install\t{shown(HOST['install'])}\n")
         if path == "/host/free":
@@ -270,6 +390,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_HEAD(self):
+        if urllib.parse.unquote(self.path.split("?", 1)[0]) == "/report":
+            if LAN:
+                self.send_error(403)
+                return
+            data = report_page().encode()
+            self.send_response(200)
+            self.common_headers("text/html; charset=utf-8", len(data))
+            self.end_headers()
+            return
         self.serve(False)
 
     def log_message(self, fmt, *args):
@@ -329,6 +458,7 @@ def setup_server(port, ca_path, name, origin):
 
 
 if __name__ == "__main__":
+    note_start()
     if not LAN:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
         print(f"serving {SITE} on http://127.0.0.1:{PORT} (iso: {ISO})", flush=True)

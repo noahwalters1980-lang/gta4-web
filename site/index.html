@@ -150,14 +150,14 @@
   <section class="wrap block" id="steps">
     <div class="block-head">
       <h2><span class="sec-num">02</span> Three steps</h2>
-      <p class="block-sub">One download, then one Play button. No unzip, no folders.</p>
+      <p class="block-sub" id="steps-lead">One download, then one Play button. No unzip, no folders.</p>
     </div>
 
     <ol class="steps">
       <li>
         <span class="step-num">1</span>
         <h3>Press Download</h3>
-        <p>
+        <p id="step1-text">
           One small file. Your browser may ask you to keep it — choose <em>Keep</em>. On a
           Mac, right-click it and choose <em>Open</em> the first time only.
         </p>
@@ -165,7 +165,7 @@
       <li>
         <span class="step-num">2</span>
         <h3>Open that file</h3>
-        <p>
+        <p id="step2-text">
           It downloads the game, unpacks it to your Desktop and sets up the Play button. Nothing
           to type, nothing to unzip. Windows asks once: click <em>More info</em>, then
           <em>Run anyway</em>.
@@ -259,7 +259,7 @@
     <ul class="need-list">
       <li>
         <span class="need-num">1</span>
-        <div><h3>A computer</h3><p>Windows 10/11 or macOS, with <strong>Chrome or Edge</strong>. Safari and Firefox cannot run it yet.</p></div>
+        <div><h3>A computer</h3><p>Windows 10/11, macOS or Linux (a Steam Deck works in Desktop Mode), with <strong>Chrome or Edge</strong>. Safari and Firefox cannot run it yet.</p></div>
       </li>
       <li>
         <span class="need-num">2</span>
@@ -267,7 +267,7 @@
       </li>
       <li>
         <span class="need-num">3</span>
-        <div><h3>About 8&nbsp;GB of free disk</h3><p>The game installs about 6.7&nbsp;GB into browser storage the first time you play.</p></div>
+        <div><h3>Room on your disk</h3><p>The game installs about 6.7&nbsp;GB into browser storage the first time you play. If your disc image is still in a <code>.zip</code>, the launcher unzips it first: keep about 20&nbsp;GB free.</p></div>
       </li>
       <li>
         <span class="need-num">4</span>
@@ -275,7 +275,7 @@
       </li>
       <li>
         <span class="need-num">5</span>
-        <div><h3>Your own GTA IV</h3><p>An <strong>Xbox&nbsp;360 disc image, any region</strong>, and <strong>Title Update&nbsp;8</strong>. The launcher finds them for you. <a href="#help">Do not own it?</a></p></div>
+        <div><h3>Your own GTA IV</h3><p>An <strong>Xbox&nbsp;360 disc image, any region</strong> — an <code>.iso</code>, or a <code>.zip</code> that holds it — and <strong>Title Update&nbsp;8</strong>. The launcher finds them, and unzips what it needs. <a href="#help">Do not own it?</a></p></div>
       </li>
     </ul>
   </section>
@@ -292,8 +292,11 @@
       <p>
         The installer and the launcher both look in your Downloads, Desktop, Documents and
         Movies, and in <code>game-files</code> next to the launcher. If they missed it, put your
-        GTA&nbsp;IV <code>.iso</code> in <code>game-files</code> and run the launcher again. It
-        must be the <strong>Xbox&nbsp;360</strong> release — not PC or PS3.
+        GTA&nbsp;IV <code>.iso</code> in <code>game-files</code> and run the launcher again. A
+        <code>.zip</code> that holds the <code>.iso</code> works too: the launcher unzips it into
+        <code>game-files</code> and leaves the zip as it is. A <code>.7z</code> or <code>.rar</code>
+        file does not work — unzip it first. It must be the <strong>Xbox&nbsp;360</strong>
+        release — not PC or PS3.
       </p>
     </details>
 
@@ -411,12 +414,34 @@
     </details>
 
     <details>
+      <summary>I have a Steam Deck, or Linux</summary>
+      <p>
+        It works in Desktop Mode. Unzip the release, then run <code>Play GTA IV.sh</code>:
+        right-click it and choose <em>Run</em>, or open a terminal in that folder and type
+        <code>./Play\ GTA\ IV.sh</code>. To add it to Steam, open Steam in Desktop Mode,
+        choose <em>Games &rarr; Add a Non-Steam Game</em> and pick that file. Game Mode has no
+        desktop browser yet, so it will not run there.
+      </p>
+    </details>
+
+    <details>
       <summary>Can I check my PC before the long install?</summary>
       <p>
         Yes. <a href="/check">Check this computer</a> first: it tests the browser, the graphics
         card and the free space in a few seconds, before you download anything. After the launcher
         starts, <code>http://localhost:8765/check.html</code> tests the rest, including the shared
         memory the game needs.
+      </p>
+    </details>
+
+    <details>
+      <summary>It broke, and I want to send a report</summary>
+      <p>
+        Keep the launcher window open and open <code>http://localhost:8765/report</code>.
+        Press <em>Copy</em> and paste the text where you report the problem. It holds your
+        system, your disc and the last lines of the launcher's log, and it sends nothing by
+        itself. If the window closed, send the file <code>gta4-log.txt</code> from the game
+        folder instead.
       </p>
     </details>
 
@@ -478,6 +503,23 @@
     if (desktop && !/Chrome|Chromium|Edg\//.test(agent)) {
       document.getElementById('browser').hidden = false;
     }
+  })();
+
+  // Linux and the Steam Deck get the zip, not the Windows installer: say what
+  // to do with it, in the same three steps.
+  (function () {
+    var agent = navigator.userAgent;
+    if (!/Linux/.test(agent) || /Android/i.test(agent)) return;
+    var lead = document.getElementById('steps-lead');
+    var one = document.getElementById('step1-text');
+    var two = document.getElementById('step2-text');
+    if (!lead || !one || !two) return;
+    lead.textContent = 'One download, one file to run. No installer.';
+    one.innerHTML = 'One file, about 36 MB: the game page and the launchers. Your browser may ' +
+      'ask you to keep it — choose <em>Keep</em>.';
+    two.innerHTML = 'Unzip it, then run <code>Play GTA IV.sh</code>: right-click it and choose ' +
+      '<em>Run</em>, or open a terminal in that folder and type ' +
+      '<code>./Play&#92; GTA&#92; IV.sh</code>. It finds the game and starts it.';
   })();
 
   // Show the newest release, so the page never advertises an old build.
