@@ -761,8 +761,14 @@
       // (kept: display frames the page wrote the last picture again in, so the
       // canvas is never shown empty between two game frames)
       const kept = (window.Scene3D && Scene3D.kept) | 0;
+      // (picture: the last picture read back once a second, 0 black to 255
+      // white, and how many of those reads were black)
+      const mean = (window.Scene3D && Scene3D.pictureMean) ?? -1;
+      const black = (window.Scene3D && Scene3D.pictureBlack) | 0;
+      const probes = (window.Scene3D && Scene3D.pictureProbes) | 0;
       box.textContent = `FPS ${Math.round((shown - lastShown) / seconds)}  game ${Math.round((game - lastGame) / seconds)}  ` +
-                        `${stats.drawn || 0} draws  kept ${Math.round((kept - lastKept) / seconds)}/s`;
+                        `${stats.drawn || 0} draws  kept ${Math.round((kept - lastKept) / seconds)}/s  ` +
+                        `picture ${mean}${black ? ' black ' + black + '/' + probes : ''}`;
       lastShown = shown; lastGame = game; lastKept = kept; lastAt = now;
     }, 500);
   })();

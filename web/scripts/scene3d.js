@@ -1019,8 +1019,33 @@ fn dec3n(v: u32) -> vec4<f32> {
       // 60 Hz with nothing written, and Chrome shows no picture there: the
       // screen flashes black and back. So the last picture (this.heldFrame) is
       // written again on every display frame the game did not write.
+      // Once a second: is the picture the page shows black? (read back from
+      // the copy of the last presented picture). A black picture here means
+      // the game's own frames are black; a good one while the screen flashes
+      // means the browser's compositing is at fault instead.
+      let probeAt = 0;
+      const probe = () => {
+        const now = performance.now();
+        if (!this.heldFrame || now - probeAt < 1000) return;
+        probeAt = now;
+        const buffer = device.createBuffer({ size: 1280 * 720 * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const encoder = device.createCommandEncoder();
+        encoder.copyTextureToBuffer({ texture: this.heldFrame }, { buffer, bytesPerRow: 5120 }, [1280, 720]);
+        device.queue.submit([encoder.finish()]);
+        buffer.mapAsync(GPUMapMode.READ).then(() => {
+          const px = new Uint8Array(buffer.getMappedRange());
+          let sum = 0, count = 0;
+          for (let i = 0; i + 3 < px.length; i += 4 * 101) { sum += px[i] + px[i + 1] + px[i + 2]; count++; }
+          buffer.destroy();
+          const mean = sum / count / 3;
+          this.pictureMean = Math.round(mean);
+          this.pictureProbes = (this.pictureProbes | 0) + 1;
+          if (mean < 10) this.pictureBlack = (this.pictureBlack | 0) + 1;
+        }).catch(() => {});
+      };
       const keepShown = () => {
         requestAnimationFrame(keepShown);
+        probe();
         if (!this.shown) return;
         const since = performance.now() - (this.shownAt | 0);
         if (since < 12 || since > 2000) return;
@@ -1655,7 +1680,16 @@ fn dec3n(v: u32) -> vec4<f32> {
       // the last whole frame is shown again instead, for up to 2 s. So is a
       // frame with no front buffer found (a single black frame mid-shot;
       // screens drawn only in 2D replace it after this).
-      const held = (stats.pending > 0 || !front || window.s3dForceHold) && this.heldFrame && (this.heldCount | 0) < 120 && !shown;
+      // A frame with far fewer draws than the frames before it lost some of
+      // its passes on the way here (the page could not keep up, or the game
+      // dropped them): what reaches the screen is often black. The last whole
+      // picture is shown for a moment instead.
+      const drawn = stats.drawn | 0;
+      this.drawEma = this.drawEma ? this.drawEma * 0.9 + drawn * 0.1 : drawn;
+      const sparse = this.drawEma > 400 && drawn < this.drawEma * 0.5;
+      const held = (stats.pending > 0 || !front || sparse || window.s3dForceHold) && this.heldFrame &&
+                   (this.heldCount | 0) < (sparse ? 6 : 120) && !shown;
+      if (sparse) stats.sparse = (stats.sparse | 0) + 1;
       if (held) {
         this.heldCount++;
         stats.held = (stats.held || 0) + 1;
