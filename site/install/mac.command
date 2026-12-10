@@ -26,9 +26,15 @@ I opened python.org in your browser. Install Python 3, then open this file again
 I opened Apple's installer. Click Install, wait for it to finish, then open this file again."
 fi
 
+EXISTING=0
 if [ -f "$DEST/web/build/link/gta4.wasm" ] && [ -f "$DEST/play.py" ]; then
+  EXISTING=1
   printf 'The game is already on this Mac:\n  %s\n' "$DEST"
-else
+fi
+if [ "$EXISTING" -eq 1 ]; then
+  printf 'It is updated with the newest files. Your game-files folder is kept.\n'
+fi
+{
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/gta4web.XXXXXX") || fail "Cannot make a temporary folder."
   ZIP="$TMP/gta4-web.zip"
   printf 'Downloading the game (about 35 MB)...\n\n'
@@ -52,14 +58,19 @@ else
     fail "The download is incomplete. Open this file again."
   fi
 
-  rm -rf "$DEST"
   mkdir -p "$(dirname "$DEST")"
-  mv "$SRC" "$DEST" || { rm -rf "$TMP"; fail "Could not save the game to your Desktop."; }
+  if [ "$EXISTING" -eq 1 ]; then
+    # (the new files over the old ones; game-files is left exactly as it is)
+    ditto "$SRC" "$DEST" || { rm -rf "$TMP"; fail "Could not update the game on your Desktop."; }
+    rm -rf "$DEST/game-files/PUT YOUR GAME FILES HERE.txt" 2>/dev/null || true
+  else
+    mv "$SRC" "$DEST" || { rm -rf "$TMP"; fail "Could not save the game to your Desktop."; }
+  fi
   # (a script from the internet is quarantined: the game's own files are fine)
   xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
   rm -rf "$TMP"
   printf 'Saved to: %s\n' "$DEST"
-fi
+}
 
 # Your own game files: looked for where people normally keep them.
 mkdir -p "$DEST/game-files"

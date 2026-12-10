@@ -37,7 +37,9 @@ for /f "delims=" %%P in ('python -c "import sys;print(sys.executable)"') do set 
 :havepython
 rem (no Python yet is fine: a private copy is fetched once the game is in place)
 
-if exist "%DEST%\web\build\link\gta4.wasm" if exist "%DEST%\play.py" goto ready
+rem An older copy on this PC is updated in place: its game-files folder stays.
+set "EXISTING="
+if exist "%DEST%\web\build\link\gta4.wasm" if exist "%DEST%\play.py" set "EXISTING=1"
 
 echo Downloading the game (about 35 MB)...
 echo.
@@ -70,6 +72,7 @@ if not exist "%SRC%\web\build\link\gta4.wasm" goto failed
 if exist "%DESKTOP%" goto havedesktop
 md "%DESKTOP%" >nul 2>nul
 :havedesktop
+if defined EXISTING goto refresh
 if exist "%DEST%" rd /s /q "%DEST%" >nul 2>nul
 move "%SRC%" "%DEST%" >nul 2>nul
 if exist "%DEST%\web\build\link\gta4.wasm" goto ready
@@ -77,6 +80,18 @@ if exist "%DEST%" rd /s /q "%DEST%" >nul 2>nul
 xcopy "%SRC%" "%DEST%\" /e /i /h /y /q >nul
 if not exist "%DEST%\web\build\link\gta4.wasm" goto failed
 echo Saved to: %DEST%
+
+:refresh
+rem (the new files over the old ones, but not game-files: your disc and saves stay)
+echo Updating the game files. Your game-files folder is kept.
+for /d %%D in ("%SRC%\*") do (
+  if /i not "%%~nxD"=="game-files" if /i not "%%~nxD"=="python" xcopy "%%D" "%DEST%\%%~nxD\" /e /i /h /y /q >nul
+)
+for %%F in ("%SRC%\*") do xcopy "%%F" "%DEST%\" /h /y /q >nul
+if not exist "%DEST%\web\build\link\gta4.wasm" goto failed
+if exist "%WORK%" rd /s /q "%WORK%" >nul 2>nul
+if exist "%ZIP%" del /q "%ZIP%" >nul 2>nul
+echo Updated in: %DEST%
 
 :ready
 if defined PYEXE goto haspython
