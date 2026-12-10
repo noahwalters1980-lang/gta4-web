@@ -215,7 +215,12 @@ window.WebUi = (() => {
       if (sequence === lastSequence) return;
       const encoder = device.createCommandEncoder();
       const transient = [];
-      this.draw(encoder, Scene3D.canvasTexture().createView(), true, transient);
+      // (the game's last picture behind the hub, when it is a moment old, rather
+      // than a black canvas: the screen flashed black between hub pictures)
+      const behind = Scene3D.heldFrame;
+      const canvasTexture = Scene3D.canvasTexture();
+      if (behind) encoder.copyTextureToTexture({ texture: behind }, { texture: canvasTexture }, [1280, 720]);
+      this.draw(encoder, canvasTexture.createView(), !behind, transient);
       const shot = Scene3D.captureCanvas(encoder);  // (Scene3D.shotName: a test capture)
       device.queue.submit([encoder.finish()]);
       // (the canvas is the hub's now: the page must not put the last game

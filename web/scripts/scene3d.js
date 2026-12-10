@@ -1014,34 +1014,70 @@ fn dec3n(v: u32) -> vec4<f32> {
       canvasFormat = navigator.gpu.getPreferredCanvasFormat();
       canvasContext.configure({ device, format: canvasFormat, alphaMode: 'opaque',
                                 usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
-      // A WebGPU canvas shows a picture only in the display frames it is
-      // written in. A game frame at 30/s leaves every second display frame at
-      // 60 Hz with nothing written, and Chrome shows no picture there: the
-      // screen flashes black and back. So the last picture (this.heldFrame) is
-      // written again on every display frame the game did not write.
-      // Once a second: is the picture the page shows black? (read back from
-      // the copy of the last presented picture). A black picture here means
-      // the game's own frames are black; a good one while the screen flashes
-      // means the browser's compositing is at fault instead.
-      let probeAt = 0;
+      // Two faults made the screen flash black and back:
+      //  1. A WebGPU canvas shows a picture only in the display frames it is
+      //     written in. A game frame at 30/s leaves every second display frame
+      //     at 60 Hz with nothing written, and Chrome shows no picture there.
+      //     The last picture is written again in those frames (keepShown).
+      //  2. A frame that lost a pass on the way here is all black, and it was
+      //     shown as it came. A strip across its middle is read back and, when
+      //     it is black while the picture just before it was not, the good one
+      //     is shown again (about a second at most, so a fade the game means to
+      //     show goes on).
+      this.goodFrame = device.createTexture({ size: [1280, 720], format: canvasFormat,
+                                              usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
+      this.probeBuffer = device.createBuffer({ size: 1280 * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      let probing = false, probeAt = 0;
       const probe = () => {
-        const now = performance.now();
-        if (!this.heldFrame || now - probeAt < 1000) return;
-        probeAt = now;
-        const buffer = device.createBuffer({ size: 1280 * 720 * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        if (probing || !this.shown || !this.shownAt) return;
+        if (this.probedShown === this.shown) return;
+        // (every picture: the sooner a black one is seen, the shorter the flash)
+        probing = true;
+        const source = this.shown;
+        this.probedShown = source;
         const encoder = device.createCommandEncoder();
-        encoder.copyTextureToBuffer({ texture: this.heldFrame }, { buffer, bytesPerRow: 5120 }, [1280, 720]);
+        encoder.copyTextureToBuffer({ texture: source }, { buffer: this.probeBuffer, bytesPerRow: 5120 },
+                                     { width: 1280, height: 1, depthOrArrayLayers: 1 }, { x: 0, y: 360 });
         device.queue.submit([encoder.finish()]);
-        buffer.mapAsync(GPUMapMode.READ).then(() => {
-          const px = new Uint8Array(buffer.getMappedRange());
-          let sum = 0, count = 0;
-          for (let i = 0; i + 3 < px.length; i += 4 * 101) { sum += px[i] + px[i + 1] + px[i + 2]; count++; }
-          buffer.destroy();
-          const mean = sum / count / 3;
+        this.probeBuffer.mapAsync(GPUMapMode.READ).then(() => {
+          const px = new Uint8Array(this.probeBuffer.getMappedRange());
+          let sum = 0, dark = 0, count = 0;
+          for (let i = 0; i + 3 < px.length; i += 20) {
+            const level = (px[i] + px[i + 1] + px[i + 2]) / 3;
+            sum += level;
+            if (level < 8) dark++;
+            count++;
+          }
+          this.probeBuffer.unmap();
+          probing = false;
+          // (the good picture is what was shown again: not a new frame to judge)
+          if (source === this.goodFrame || this.shown !== source) return;
+          const mean = sum / count;
+          const black = dark / count > 0.9 && mean < 8;
           this.pictureMean = Math.round(mean);
           this.pictureProbes = (this.pictureProbes | 0) + 1;
-          if (mean < 10) this.pictureBlack = (this.pictureBlack | 0) + 1;
-        }).catch(() => {});
+          const at = performance.now();
+          if (!black) {
+            this.blackRun = 0;
+            // (kept as the picture to show again in place of a black one)
+            if (this.shown !== this.goodFrame && at - (this.goodAt | 0) > 100) {
+              const save = device.createCommandEncoder();
+              save.copyTextureToTexture({ texture: this.shown }, { texture: this.goodFrame }, [1280, 720]);
+              device.queue.submit([save.finish()]);
+              this.goodAt = at;
+            }
+          } else {
+            this.blackRun = (this.blackRun | 0) + 1;
+            if (this.goodAt && at - this.goodAt < 1500 && this.blackRun <= 20) {
+              const show = device.createCommandEncoder();
+              show.copyTextureToTexture({ texture: this.goodFrame }, { texture: canvasContext.getCurrentTexture() }, [1280, 720]);
+              device.queue.submit([show.finish()]);
+              this.shown = this.goodFrame;
+              this.shownAt = performance.now();
+              this.censored = (this.censored | 0) + 1;
+            }
+          }
+        }).catch(() => { probing = false; });
       };
       const keepShown = () => {
         requestAnimationFrame(keepShown);
